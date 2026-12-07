@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="theme-color" content="#0c0b0a">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -15,12 +15,22 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<div id="app">
-  <h1>灰街の冒険者<span>― 長生きはしない ―</span></h1>
-  <header id="status"></header>
-  <main id="story"></main>
-  <nav id="choices"></nav>
-  <footer><button id="reset" type="button">データを消して最初から</button></footer>
+<!-- 横長の画面。縦に持っているときは、画面ごと90度回して横向きに見せる（game.js の layout） -->
+<div id="screen">
+  <header id="top"></header>
+  <nav id="left" class="col"></nav>
+  <main id="scene"><div id="sceneText"></div></main>
+  <nav id="right" class="col"></nav>
+  <section id="stats"></section>
+  <section id="msg"></section>
+  <section id="gear"><div id="gearText"></div><button id="menuBtn" type="button" aria-label="設定">⚙</button></section>
+  <div id="menu" hidden>
+    <div class="box">
+      <p>灰街の冒険者　― 長生きはしない ―</p>
+      <button id="reset" type="button">データを消して最初から</button>
+      <button id="menuClose" type="button">閉じる</button>
+    </div>
+  </div>
 </div>
 <script src="data.js"></script>
 <script src="game.js"></script>

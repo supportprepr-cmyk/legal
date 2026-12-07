@@ -478,9 +478,10 @@ function nextGear(list, cur, key) {
 }
 
 // ---------- 画面（place＝場所の名前、text＝本文、choices＝選択肢）
-function C(label, act, sub, disabled, cls) { return { label, act, sub: sub || '', disabled: !!disabled, cls: cls || '' }; }
+// slot：ボタンの置き場所。L1〜L4 が左、R1〜R4 が右（上から）。決めないと、左上から順に詰める。戻るは右下、決めるは右上
+function C(label, act, sub, disabled, cls, slot) { return { label, act, sub: sub || '', disabled: !!disabled, cls: cls || '', slot: slot || '' }; }
 function back(to, label) { return C(label || '通りへ戻る', () => { H().sub = to; }, '', false, 'back'); }
-const hpLine = (h) => ({ t: `体力 ${h.hp}/${h.maxHp}`, c: 'dim' });
+const hpLine = () => null;
 
 function buildView() {
   if (ui.end) return endView();
@@ -496,7 +497,7 @@ function buildView() {
 }
 
 function introView() {
-  return { place: '灰の街', text: [...INTRO, ...RULES], choices: [C('起き上がる', () => { S.town.introSeen = true; }, '', false, 'main')] };
+  return { place: '灰街の冒険者　― 長生きはしない ―', text: [...INTRO, ...RULES], choices: [C('起き上がる', () => { S.town.introSeen = true; }, '', false, 'main')] };
 }
 
 function createView() {
@@ -589,12 +590,12 @@ function tavernView() {
   const h = H();
   return {
     place: '酒場',
-    text: ['煤けた梁の下で、酔っ払いたちがこちらを見て笑っている。', { t: `所持金 ${h.gold}G`, c: 'dim' }],
+    text: ['煤けた梁の下で、酔っ払いたちがこちらを見て笑っている。'],
     choices: [
-      C('眠る', sleep, h.gold >= 8 ? '二階の部屋・8G・全快' : '金がない・馬小屋で少し回復'),
+      C('眠る', sleep, h.gold >= 8 ? '8G・全快' : '馬小屋・少し回復'),
       C('一杯やって噂を聞く', drinkAndListen, '3G・1日・少し回復', h.gold < 3),
       C('賽で賭ける', () => diceBet(10), '10G・大きい目が勝ち', h.gold < 10),
-      C('毒杯をあおる', drinkPoison, `六つに一つが毒・生きていれば${cupReward()}G`, false, 'danger'),
+      C('毒杯をあおる', drinkPoison, `六つに一つが毒・${cupReward()}G`, false, 'danger'),
       back(null),
     ],
   };
@@ -626,11 +627,10 @@ function shopView() {
     ch.push(C(`${a.name}（守+${a.def}）を買う`, () => { h.gold -= a.price; h.armor = k; good(`${a.name}を買った。古いほうは店主が引き取った。ただで。`); }, `${a.price}G`, h.gold < a.price));
   } else ch.push(C('防具', () => {}, '今より強い品はない', true));
   const mk = t >= 2 ? 'goodmed' : 'medicine', m = ITEMS[mk];
-  ch.push(C(`${m.name}を買う`, () => { h.gold -= m.price; h.items[mk] += 1; good(`${m.name}を買った。`); }, `${m.price}G・体力${m.heal}回復・持っている薬 ${potionCount(h)}`, h.gold < m.price));
+  ch.push(C(`${m.name}を買う`, () => { h.gold -= m.price; h.items[mk] += 1; good(`${m.name}を買った。`); }, `${m.price}G・体力${m.heal}回復`, h.gold < m.price));
   ch.push(back(null));
   const text = [
     '店主は売れ残りの剣を磨きながら言った。「街に灯が増えりゃ、いい品も入るんだがな」',
-    { t: `所持金 ${h.gold}G　得物：${WEAPONS[h.weapon].name}（攻+${WEAPONS[h.weapon].atk}）　防具：${ARMORS[h.armor].name}（守+${ARMORS[h.armor].def}）`, c: 'dim' },
   ];
   if (t < 3) text.push({ t: `街の灯が${t === 1 ? 15 : 40}になると、品揃えが増える。`, c: 'dim' });
   return { place: '武具屋', text, choices: ch };
@@ -658,18 +658,17 @@ function graveView() {
     ],
     choices: [
       C('墓碑を読む', () => { h.sub = 'graves'; }),
-      C('職を授かる', () => { h.sub = 'jobs'; }, '遺灰を使う・次の者から選べる'),
-      C('灯守になる', () => { h.sub = 'retire'; }, can ? `この生涯を終える・街の灯 +${retireLight(h)}` : 'レベル5から', !can),
+      C('職を授かる', () => { h.sub = 'jobs'; }, '遺灰を使う'),
+      C('灯守になる', () => { h.sub = 'retire'; }, can ? `引退・街の灯 +${retireLight(h)}` : 'レベル5から', !can),
       back(null),
     ],
   };
 }
 function gravesView() {
-  const list = S.town.graves.slice(0, 15);
+  const list = S.town.graves.slice(0, 6);
   const text = list.length ? [] : ['まだ誰も眠っていない。'];
   for (const g of list) {
-    text.push({ t: `${g.gen}代目　${JOBS[g.job].name}　享年${g.age}　Lv${g.lv}`, c: 'stat' });
-    text.push({ t: `　${g.cause}。${g.line}`, c: 'dim' });
+    text.push({ t: `${g.gen}代目　${JOBS[g.job].name}　享年${g.age}　Lv${g.lv}　${g.cause}。`, c: 'stat' });
   }
   return { place: '墓地・墓碑', text, choices: [back('grave', '墓地へ戻る')] };
 }
@@ -703,7 +702,7 @@ function gateView() {
   const ch = AREA_ORDER.map((id) => {
     const a = AREAS[id];
     return C(`${a.name}へ`, () => { h.where = 'out'; h.area = id; h.depth = 0; h.sub = null; say(`門を出て、${a.name}へ向かった。`); },
-      `危険度 ${a.danger}・深さ ${a.depth}${S.town.cleared[id] ? '・主は一度倒された' : ''}`, false, id === 'mountain' ? 'danger' : '');
+      `危険度 ${a.danger}・深さ${a.depth}${S.town.cleared[id] ? '・主は倒された' : ''}`, false, id === 'mountain' ? 'danger' : '');
   });
   ch.push(back(null));
   return { place: '街の門', text: ['門番があくびをしながら言った。「どこへ行くのも勝手だ。山には竜がいる。戻ってこなくても、誰も探さない」'], choices: ch };
@@ -726,17 +725,17 @@ function exploreView() {
   const ch = [];
   if (h.depth < a.depth) {
     const last = h.depth === a.depth - 1;
-    ch.push(C(last ? '最奥へ踏み込む' : '先へ進む', stepForward, last ? '何かがいる' : '1日かかる', false, last ? 'danger' : ''));
+    ch.push(C(last ? '最奥へ踏み込む' : '先へ進む', stepForward, last ? '何かがいる' : '1日かかる', false, last ? 'danger' : '', 'R1'));
   }
   const pk = bestPotion(h);
-  if (pk && h.hp < h.maxHp) ch.push(C('薬を飲む', () => { h.items[pk] -= 1; const v = heal(ITEMS[pk].heal); good(`${ITEMS[pk].name}を飲んだ。体力が${v}戻った。`); }, `${ITEMS[pk].name}・薬は残り${potionCount(h)}`));
+  if (pk && h.hp < h.maxHp) ch.push(C('薬を飲む', () => { h.items[pk] -= 1; const v = heal(ITEMS[pk].heal); good(`${ITEMS[pk].name}を飲んだ。体力が${v}戻った。`); }, `${ITEMS[pk].name}・残り${potionCount(h)}`, false, '', 'L1'));
   ch.push(C('街へ引き返す', goHome, `${backDays(h)}日かかる`, false, 'back'));
   return { place: `${a.name}　${h.depth}／${a.depth}`, text, choices: ch };
 }
 function eventView() {
   const h = H(), a = AREAS[h.area], ev = EVENT_BY_ID[h.event];
   if (!ev) { h.event = null; return exploreView(); }
-  const ch = ev.choices.map((c) => C(c.label, () => { h.event = null; c.run(h, a); }, c.sub || '', c.need ? !c.need(h) : false, c.cls || ''));
+  const ch = ev.choices.map((c, i) => C(c.label, () => { h.event = null; c.run(h, a); }, c.sub || '', c.need ? !c.need(h) : false, c.cls || '', i === 0 ? 'R1' : 'R2'));
   return { place: `${a.name}　${h.depth}／${a.depth}`, text: [ev.text, hpLine(h)], choices: ch };
 }
 function hpWord(hp, max) {
@@ -746,113 +745,204 @@ function hpWord(hp, max) {
 function battleView() {
   const h = H(), b = h.battle, e = ENEMIES[b.id], a = AREAS[h.area];
   const text = [{ t: `${e.name}（${hpWord(b.hp, e.hp)}）`, c: 'enemy' }];
-  if (b.phase === 'inhale') text.push({ t: '息を吸い込んでいる。次は、来る。', c: 'hurt' });
+  if (b.phase === 'inhale') text.push({ t: '息を吸い込んでいる。次は、来る。', c: 'hurt warn' });
   text.push(hpLine(h));
-  const ch = [C('攻撃する', () => battleAct('attack'))];
+  const ch = [C('攻撃する', () => battleAct('attack'), '', false, '', 'R1')];
   // 構えるのは、竜が息を吸っているときだけ
-  if (b.phase === 'inhale') ch.push(C('構える', () => battleAct('guard'), '次の一撃の傷を減らす'));
+  if (b.phase === 'inhale') ch.push(C('構える', () => battleAct('guard'), '次の一撃の傷を減らす', false, '', 'R3'));
   const pk = bestPotion(h);
-  if (pk) ch.push(C('薬を飲む', () => battleAct('item', pk), `${ITEMS[pk].name}・薬は残り${potionCount(h)}`));
+  if (pk) ch.push(C('薬を飲む', () => battleAct('item', pk), `${ITEMS[pk].name}・残り${potionCount(h)}`, false, '', 'L1'));
   const sk = JOBS[h.job].skill;
   if (sk) {
     let off = sk.id !== 'sutemi' && !!b.used[sk.id];
     if (sk.id === 'iai' && b.turn > 0) off = true;
     if (sk.id === 'deadplay' && b.boss) off = true;
-    ch.push(C(`技：${sk.name}`, () => battleAct(sk.id), off ? '今は使えない' : SKILL_DESC[sk.id], off));
+    ch.push(C(`技：${sk.name}`, () => battleAct(sk.id), off ? '今は使えない' : SKILL_DESC[sk.id], off, '', 'R2'));
   }
   ch.push(C('逃げる', () => battleAct('flee'), b.boss ? '主からは逃げにくい' : '', false, 'back'));
   return { place: `${a.name}　${h.depth}／${a.depth}`, text, choices: ch };
 }
 
 // ---------- 描く
+// 横長の画面：上に体力、左右に4つずつのボタン、真ん中に場面、下に能力・起きたこと・持ち物
 function el(tag, cls, text) {
   const d = document.createElement(tag);
   if (cls) d.className = cls;
   if (text != null) d.textContent = text;
   return d;
 }
-function statusEl() {
-  const t = S.town, h = H(), box = document.createDocumentFragment();
-  box.appendChild(el('div', 'town', `街の灯 ${t.light}　遺灰 ${t.ash}　墓 ${t.graves.length}　灯守 ${t.keepers.length}`));
+function renderTop() {
+  const t = S.town, h = H(), top = $('#top');
+  top.replaceChildren();
+  top.appendChild(el('span', 'gold', h ? `${h.gold}G` : ''));
+  top.appendChild(el('span', 'town', `灯 ${t.light}・遺灰 ${t.ash}・墓 ${t.graves.length}`));
+  const life = el('div', 'life');
+  life.appendChild(el('span', 'lbl', '体力'));
+  const bar = el('div', 'bar');
+  const fill = el('i');
+  fill.style.width = h ? `${Math.max(0, Math.round((h.hp / h.maxHp) * 100))}%` : '0%';
+  bar.appendChild(fill);
+  bar.appendChild(el('b', '', h ? `${h.hp} / ${h.maxHp}` : '―'));
+  life.appendChild(bar);
+  top.appendChild(life);
+  top.appendChild(el('span', 'age', h ? `${ageOf(h)}歳` : ''));
+}
+function lines(box, list) {
+  box.replaceChildren();
+  for (const [t, c] of list) box.appendChild(el('div', 'ln' + (c ? ' ' + c : ''), t));
+}
+function renderSide() {
+  const t = S.town, h = H();
   if (h) {
-    const who = el('div', 'hero');
-    const b = el('b', '', `${h.gen}代目`);
-    who.appendChild(b);
-    who.appendChild(document.createTextNode(` ${JOBS[h.job].name}　Lv${h.lv}　${ageOf(h)}歳`));
-    box.appendChild(who);
-    const bar = el('div', 'bar');
-    const fill = el('i');
-    fill.style.width = `${Math.max(0, Math.round((h.hp / h.maxHp) * 100))}%`;
-    bar.appendChild(fill);
-    box.appendChild(bar);
-    const row = el('div', 'row');
-    row.appendChild(el('span', '', `体力 ${h.hp}/${h.maxHp}`));
-    row.appendChild(el('span', '', `${h.gold}G　薬 ${potionCount(h)}`));
-    box.appendChild(row);
-    box.appendChild(el('div', 'stats', `攻${atkOf(h)} 守${defOf(h)} 器${h.dex} 運${h.luck}　経験 ${h.exp}/${expNeed(h)}`));
+    lines($('#stats'), [
+      [`${h.gen}代目　Lv ${h.lv}`, 'who'],
+      [`職　${JOBS[h.job].name}`],
+      [`攻 ${atkOf(h)}　守 ${defOf(h)}`],
+      [`器 ${h.dex}　運 ${h.luck}`],
+      [`経験 ${h.exp} / ${expNeed(h)}`, 'dim'],
+    ]);
+    lines($('#gearText'), [
+      ['得物', 'k'], [WEAPONS[h.weapon].name],
+      ['防具', 'k'], [ARMORS[h.armor].name],
+      [`薬 ${potionCount(h)}`],
+    ]);
+  } else {
+    lines($('#stats'), [
+      ['灰の街', 'who'],
+      [`墓 ${t.graves.length}`],
+      [`灯守 ${t.keepers.length}`],
+      [`職 ${t.jobs.length} / ${JOB_ORDER.length}`],
+    ]);
+    lines($('#gearText'), [['街の灯', 'k'], [String(t.light)], ['遺灰', 'k'], [String(t.ash)]]);
   }
-  return box;
+}
+const SLOT_INDEX = { L1: 0, L2: 1, L3: 2, L4: 3, R1: 4, R2: 5, R3: 6, R4: 7 };
+// 8つの置き場所に並べる。決まった場所があるものを先に置き、残りは左上から順に詰める（右下は戻るのために最後まで空けておく）
+function placeChoices(choices) {
+  const slots = new Array(8).fill(null);
+  const rest = [];
+  for (const c of choices) {
+    const want = c.slot ? SLOT_INDEX[c.slot] : c.cls === 'back' ? 7 : c.cls === 'main' ? 4 : -1;
+    if (want >= 0 && !slots[want]) slots[want] = c; else rest.push(c);
+  }
+  for (const c of rest) {
+    let i = slots.findIndex((x, k) => !x && k !== 7);
+    if (i < 0) i = slots.findIndex((x) => !x);
+    if (i >= 0) slots[i] = c;
+  }
+  return slots;
+}
+// 文字があふれたら、少しずつ小さくする
+const FIT = [['#sceneText', 1], ['#msg', 0.95], ['#stats', 0.86], ['#gearText', 0.82]];
+function fitText() {
+  for (const [sel, base] of FIT) {
+    const e = $(sel);
+    let k = 1;
+    e.style.fontSize = `${base}em`;
+    while (e.scrollHeight > e.clientHeight + 1 && k > 0.66) { k -= 0.04; e.style.fontSize = `${base * k}em`; }
+  }
 }
 function render() {
   const v = buildView();
-  const status = $('#status');
-  status.replaceChildren(statusEl());
+  renderTop();
+  renderSide();
 
-  const story = $('#story');
-  story.replaceChildren();
-  if (v.place) story.appendChild(el('div', 'place', v.place));
-  for (const m of ui.msgs) story.appendChild(el('p', 'msg ' + m.c, m.t));
-  if (ui.msgs.length && v.text.length) story.appendChild(el('hr'));
+  const sc = $('#sceneText');
+  sc.replaceChildren();
+  if (v.place) sc.appendChild(el('div', 'place', v.place));
   let stone = null;
   for (const item of v.text) {
+    if (!item) continue;
     const t = typeof item === 'string' ? { t: item, c: '' } : item;
     if (t.c === 'stone') {
-      if (!stone) { stone = el('div', 'stone'); story.appendChild(stone); }
+      if (!stone) { stone = el('div', 'stone'); sc.appendChild(stone); }
       stone.appendChild(el('p', '', t.t));
     } else {
       stone = null;
-      story.appendChild(el('p', 'txt ' + t.c, t.t));
+      sc.appendChild(el('p', t.c, t.t));
     }
   }
+  sc.scrollTop = 0;
 
-  const nav = $('#choices');
-  nav.replaceChildren();
-  for (const c of v.choices) {
-    const btn = el('button', 'choice' + (c.cls ? ' ' + c.cls : ''));
+  const ms = $('#msg');
+  ms.replaceChildren();
+  if (ui.msgs.length) for (const m of ui.msgs) ms.appendChild(el('p', m.c, m.t));
+  else ms.appendChild(el('p', 'dim', 'どうする。'));
+  ms.scrollTop = 0;
+
+  const L = $('#left'), R = $('#right');
+  L.replaceChildren(); R.replaceChildren();
+  placeChoices(v.choices).forEach((c, k) => {
+    const btn = el('button', 'slot');
     btn.type = 'button';
-    btn.appendChild(el('span', 'label', c.label));
-    if (c.sub) btn.appendChild(el('span', 'sub', c.sub));
-    if (c.disabled) btn.disabled = true;
-    else btn.addEventListener('click', () => act(c.act));
-    nav.appendChild(btn);
-  }
+    if (!c) { btn.classList.add('empty'); btn.disabled = true; btn.setAttribute('aria-hidden', 'true'); }
+    else {
+      if (c.cls) btn.classList.add(c.cls);
+      btn.appendChild(el('span', 'label', c.label));
+      if (c.sub) btn.appendChild(el('span', 'sub', c.sub));
+      if (c.disabled) btn.disabled = true;
+      else btn.addEventListener('click', () => act(c.act));
+    }
+    (k < 4 ? L : R).appendChild(btn);
+  });
+  fitText();
 }
 function act(fn) {
   ui.msgs = [];
   try { fn(); } catch (e) { console.error(e); hurt('（不具合が起きた。もう一度ためしてほしい）'); }
   save();
   render();
-  window.scrollTo(0, 0);
 }
 
-// データを消すボタン（2回押すと消える）
+// ---------- 画面の大きさと向き
+// 横長に作ってある。縦に持っている（縦長の画面の）スマホでは、画面ごと90度回して横向きに見せる。
+// iPhone は Web ページから向きを固定できないので、こうして「いつも横向き」にしている。
+const coarse = window.matchMedia ? window.matchMedia('(pointer: coarse)') : { matches: false };
+function layout() {
+  const W = window.innerWidth, Hh = window.innerHeight;
+  const rot = Hh > W && coarse.matches;
+  const vw = rot ? Hh : W, vh = rot ? W : Hh;
+  const w = Math.min(vw, 1100);
+  const h = Math.min(vh, 680, Math.max(300, Math.round(w * 0.62)));
+  const scr = $('#screen');
+  document.body.classList.toggle('rot', rot);
+  scr.style.width = `${w}px`;
+  scr.style.height = `${h}px`;
+  scr.style.fontSize = `${Math.max(11, Math.min(18, h * 0.034))}px`;
+  if (rot) {
+    const x = Math.max(0, (W - h) / 2), y = Math.max(0, (Hh - w) / 2);
+    scr.style.transform = `translate(${x + h}px, ${y}px) rotate(90deg)`;
+  } else {
+    const x = Math.max(0, (W - w) / 2), y = Math.max(0, (Hh - h) / 2);
+    scr.style.transform = `translate(${x}px, ${y}px)`;
+  }
+  fitText();
+}
+window.addEventListener('resize', layout);
+window.addEventListener('orientationchange', () => setTimeout(layout, 250));
+
+// ---------- 設定（データを消すボタンは2回押すと消える）
+const menu = $('#menu');
 const resetBtn = $('#reset');
 let resetArmed = false;
+function disarm() { resetArmed = false; resetBtn.textContent = 'データを消して最初から'; resetBtn.classList.remove('armed'); }
+$('#menuBtn').addEventListener('click', () => { disarm(); menu.hidden = false; });
+$('#menuClose').addEventListener('click', () => { menu.hidden = true; });
 resetBtn.addEventListener('click', () => {
   if (!resetArmed) {
     resetArmed = true;
     resetBtn.textContent = '本当に消す？（もう一度押す）';
     resetBtn.classList.add('armed');
-    setTimeout(() => { resetArmed = false; resetBtn.textContent = 'データを消して最初から'; resetBtn.classList.remove('armed'); }, 4000);
+    setTimeout(disarm, 4000);
     return;
   }
   localStorage.removeItem(SAVE_KEY);
   S = newSave();
   ui.msgs = []; ui.roll = null; ui.job = 'mushoku'; ui.end = null;
-  resetArmed = false;
-  resetBtn.textContent = 'データを消して最初から';
-  resetBtn.classList.remove('armed');
+  disarm();
+  menu.hidden = true;
   render();
 });
 
+layout();
 render();

@@ -10,108 +10,228 @@
 * { box-sizing: border-box; }
 html, body {
   margin: 0;
+  height: 100%;
+  overflow: hidden;
   background: var(--bg);
   color: var(--text);
   font-family: "Hiragino Mincho ProN", "Yu Mincho", "YuMincho", "Noto Serif JP", serif;
   -webkit-text-size-adjust: 100%;
+  overscroll-behavior: none;
 }
-body {
-  min-height: 100vh;
-  background-image: radial-gradient(ellipse at top, #1b1916 0%, var(--bg) 65%);
+body { position: fixed; inset: 0; }
+
+/*
+  横長の画面（大きさ・位置・回転は game.js の layout が決める）
+  ┌────────────── 体力 ──────────────┐
+  │ ボタン4つ │   場面   │ ボタン4つ │
+  │ 能力      │ 出来事   │ 持ち物 ⚙ │
+  └──────────────────────────────────┘
+*/
+#screen {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  display: grid;
+  grid-template-columns: 22% minmax(0, 1fr) 22%;
+  grid-template-rows: 2.1em minmax(0, 1fr) 31%;
+  grid-template-areas:
+    "top top top"
+    "left scene right"
+    "stats msg gear";
+  gap: .45em;
+  /* iPhone の切り欠きやホームバーに重ならないように */
+  padding: max(6px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+  background-image: radial-gradient(ellipse at top, #1b1916 0%, var(--bg) 70%);
 }
-#app {
-  max-width: 480px;
-  margin: 0 auto;
-  /* iPhone のホーム画面から開いたとき、上の時計や下のバーに重ならないように */
-  padding: max(14px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(40px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+/* 縦持ちで回しているとき：画面の左＝本体の上、右＝本体の下 */
+body.rot #screen {
+  padding: max(6px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left)) max(8px, env(safe-area-inset-top));
+}
+
+/* 上：所持金・街・体力・年齢 */
+#top {
+  grid-area: top;
+  display: flex;
+  align-items: center;
+  gap: .8em;
+  padding: 0 .7em;
+  border: 1px solid var(--line);
+  background: #100f0d;
+  min-width: 0;
+}
+#top .gold { color: var(--gold); white-space: nowrap; }
+#top .town { color: var(--dim); font-size: .82em; white-space: nowrap; }
+#top .life { flex: 1; display: flex; align-items: center; gap: .5em; min-width: 0; }
+#top .lbl { color: var(--dim); font-size: .82em; letter-spacing: .15em; white-space: nowrap; }
+#top .bar { position: relative; flex: 1; height: 1.4em; background: #1f1c19; border: 1px solid var(--line); }
+#top .bar i { position: absolute; left: 0; top: 0; bottom: 0; background: linear-gradient(#93483a, #66302a); transition: width .25s; }
+#top .bar b { position: relative; display: block; text-align: center; font-weight: normal; font-size: .9em; line-height: 1.55em; letter-spacing: .12em; }
+#top .age { white-space: nowrap; }
+
+/* 左右のボタン（4つずつ。場所は決まっている） */
+.col { display: grid; grid-template-rows: repeat(4, minmax(0, 1fr)); gap: .45em; min-height: 0; }
+#left { grid-area: left; }
+#right { grid-area: right; }
+.slot {
+  all: unset;
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-}
-h1 {
-  margin: 4px 0 0;
-  font-size: 17px;
-  font-weight: normal;
-  letter-spacing: .35em;
+  justify-content: center;
+  align-items: center;
   text-align: center;
-  color: var(--text);
-}
-h1 span {
-  display: block;
-  margin-top: 2px;
-  font-size: 11px;
-  letter-spacing: .3em;
-  color: var(--dim);
-}
-
-/* 上の状態表示 */
-#status {
+  min-height: 0;
+  padding: .15em .45em;
   border: 1px solid var(--line);
-  background: var(--panel);
-  padding: 9px 12px;
-  font-size: 14px;
-  line-height: 1.65;
+  background: linear-gradient(#1c1a17, #121110);
+  color: var(--text);
+  cursor: pointer;
+  overflow: hidden;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none;
+  user-select: none;
 }
-#status .town { font-size: 12px; color: var(--dim); }
-#status .hero b { color: var(--gold); font-weight: normal; }
-#status .bar { height: 4px; background: #2a2622; margin: 3px 0 2px; }
-#status .bar i { display: block; height: 100%; background: var(--red); transition: width .25s; }
-#status .row { display: flex; justify-content: space-between; }
-#status .stats { font-size: 12px; color: var(--dim); }
+.slot .label { font-size: 1em; line-height: 1.25; }
+.slot .sub {
+  font-size: .7em;
+  line-height: 1.25;
+  margin-top: .15em;
+  color: var(--dim);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.slot.empty { background: #0e0d0c; border-color: #1b1917; cursor: default; }
+.slot:disabled:not(.empty) { opacity: .4; cursor: default; }
+.slot:active:not(:disabled) { background: #2a2622; border-color: #6a6357; }
+@media (hover: hover) { .slot:hover:not(:disabled) { border-color: #5c564b; background: #1f1d19; } }
+.slot.main { border-color: var(--gold); }
+.slot.main .label { color: var(--gold); }
+.slot.danger { border-color: #5a2d26; }
+.slot.back .label { color: #b9b3a6; }
 
-/* 本文 */
-#story { min-height: 160px; font-size: 15px; line-height: 1.9; }
-#story .place {
-  font-size: 13px;
+/* 真ん中：場面 */
+#scene {
+  grid-area: scene;
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid #3a362f;
+  background: radial-gradient(ellipse at center, #1d1b18 0%, #0f0e0c 78%);
+  line-height: 1.6;
+}
+/* 降り続く灰（飾り） */
+#scene::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -110px;
+  bottom: 0;
+  pointer-events: none;
+  opacity: .16;
+  background-image: radial-gradient(circle, #c8c2b4 0 1px, transparent 1.6px), radial-gradient(circle, #8f897d 0 1.2px, transparent 1.8px);
+  background-size: 60px 110px, 90px 110px;
+  background-position: 0 0, 33px 47px;
+  animation: ash 16s linear infinite;
+}
+@keyframes ash { to { transform: translateY(110px); } }
+@media (prefers-reduced-motion: reduce) { #scene::before { animation: none; } }
+/* 文字は灰の上に重ね、あふれたときだけ中でずらせる */
+#sceneText { position: relative; height: 100%; overflow-x: hidden; overflow-y: auto; padding: .45em .8em; }
+#scene .place {
   color: var(--gold);
   letter-spacing: .15em;
+  font-size: .88em;
   border-bottom: 1px solid var(--line);
-  padding-bottom: 4px;
-  margin-bottom: 10px;
+  padding-bottom: .15em;
+  margin-bottom: .35em;
 }
-#story p { margin: 0 0 8px; white-space: pre-wrap; }
-#story hr { border: none; border-top: 1px dashed var(--line); margin: 12px 0; }
+#scene p { margin: 0 0 .3em; white-space: pre-wrap; }
+#scene .enemy { text-align: center; font-size: 1.45em; letter-spacing: .12em; margin: .5em 0 .3em; }
+#scene .hurt.warn { text-align: center; }
+
+/* 下の左：能力 */
+#stats, #msg, #gear {
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  padding: .3em .6em;
+  line-height: 1.45;
+}
+#stats { grid-area: stats; }
+#stats .who { color: var(--gold); }
+#stats .ln, #gear .ln { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.k { color: var(--dim); }
+
+/* 下の真ん中：起きたこと */
+#msg { grid-area: msg; overflow-y: auto; background: #171512; line-height: 1.5; }
+#msg p { margin: 0 0 .2em; white-space: pre-wrap; }
+
+/* 下の右：持ち物と設定 */
+#gear { grid-area: gear; position: relative; display: flex; flex-direction: column; }
+#gearText { flex: 1; min-height: 0; overflow: hidden; }
+#menuBtn {
+  all: unset;
+  position: absolute;
+  right: .25em;
+  bottom: .1em;
+  font-size: 1.5em;
+  line-height: 1;
+  padding: .1em .15em;
+  color: var(--dim);
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* 文字の色 */
 .hurt { color: var(--red); }
 .good { color: var(--gold); }
-.dim { color: var(--dim); font-size: 13px; }
-.stat { font-size: 14px; letter-spacing: .02em; }
-.enemy { color: var(--text); font-size: 16px; }
+.dim { color: var(--dim); font-size: .92em; }
+.stat { letter-spacing: .02em; }
 .stone {
-  margin: 6px auto 14px;
-  padding: 16px 14px;
-  max-width: 300px;
+  margin: .2em auto .4em;
+  padding: .7em .9em;
+  max-width: 22em;
   text-align: center;
   border: 1px solid #3b3832;
   border-radius: 46% 46% 4px 4px / 22% 22% 4px 4px;
   background: linear-gradient(#1d1b18, #121110);
 }
-.stone p { margin: 0 0 6px !important; font-size: 14px; }
+.stone p { margin: 0 0 .25em !important; }
 
-/* 選択肢 */
-#choices { display: flex; flex-direction: column; gap: 6px; }
-.choice {
-  all: unset;
+/* 設定 */
+#menu {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 11px 12px;
+  justify-content: center;
+  background: rgba(0, 0, 0, .75);
+}
+#menu[hidden] { display: none; }
+#menu .box {
+  display: flex;
+  flex-direction: column;
+  gap: .7em;
+  min-width: 40%;
+  padding: 1em 1.6em;
   border: 1px solid var(--line);
   background: var(--panel);
-  color: var(--text);
-  font-size: 15px;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
+  text-align: center;
 }
-.choice::before { content: "▸"; color: var(--dim); }
-.choice .sub { margin-left: auto; font-size: 12px; color: var(--dim); text-align: right; }
-.choice:hover:not(:disabled), .choice:focus-visible { border-color: #5c564b; background: #1b1a17; }
-.choice:active:not(:disabled) { background: #221f1b; }
-.choice:disabled { opacity: .38; cursor: default; }
-.choice.main { border-color: var(--gold); }
-.choice.main::before { color: var(--gold); }
-.choice.back { background: transparent; }
-.choice.danger { border-color: #5a2d26; }
-
-footer { margin-top: 24px; text-align: center; }
-#reset { all: unset; font-size: 11px; color: #5d584f; cursor: pointer; padding: 6px; }
-#reset.armed { color: var(--red); }
+#menu p { margin: 0 0 .3em; color: var(--dim); letter-spacing: .15em; }
+#menu button {
+  all: unset;
+  padding: .6em 1em;
+  border: 1px solid var(--line);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+#reset.armed { color: var(--red); border-color: var(--red); }

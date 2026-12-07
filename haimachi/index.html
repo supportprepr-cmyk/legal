@@ -27,6 +27,14 @@
 <script>
   // 電波がなくても遊べるようにする（https か localhost のときだけ動く）
   if ('serviceWorker' in navigator) {
+    // 新しい版が届いたら一度だけ読み直す（初めて開いたときは読み直さない）
+    const hadOld = !!navigator.serviceWorker.controller;
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadOld || reloaded) return;
+      reloaded = true;
+      window.location.reload();
+    });
     window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => {}); });
   }
 </script>

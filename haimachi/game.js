@@ -22,7 +22,7 @@ function pickWeighted(list) {
 function newSave() {
   return {
     v: 1,
-    town: { light: 0, ash: 0, jobs: ['mushoku'], graves: [], keepers: [], gen: 0, cleared: {}, deaths: 0, introSeen: false },
+    town: { light: 0, ash: 0, jobs: ['mushoku'], graves: [], keepers: [], gen: 0, cleared: {}, deaths: 0 },
     hero: null,
   };
 }
@@ -36,7 +36,8 @@ function load() {
 function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch (e) { /* 保存できない環境 */ } }
 
 let S = load();
-const ui = { msgs: [], roll: null, job: 'mushoku', end: null, hag: null, view: null, info: null };
+// arrival：初めて街に着いた場面。flash：生まれるときの白い光。ask：市長に聞いていること
+const ui = { msgs: [], roll: null, job: 'mushoku', end: null, hag: null, view: null, info: null, ask: null, arrival: false, flash: false };
 
 // ---------- 文章を出す
 function say(t, c) { ui.msgs.push({ t, c: c || '' }); }
@@ -86,8 +87,10 @@ function birth() {
   };
   ui.roll = null;
   ui.hag = null;
+  ui.flash = true;
+  if (S.town.gen === 1) { ui.arrival = true; dim('わからないことは、市長の館で聞ける。'); return; }
   say(`水を飲み干して、${S.town.gen}代目として生まれた。`);
-  if (S.town.gen > 1 && chance(0.3)) dim('……何か、大事なことを忘れた気がする。');
+  if (chance(0.3)) dim('……何か、大事なことを忘れた気がする。');
 }
 
 function heal(n) { const h = H(); const v = Math.max(0, Math.min(n, h.maxHp - h.hp)); h.hp += v; return v; }
@@ -575,7 +578,7 @@ const hpLine = () => null;
 function buildView() {
   if (ui.end) return endView();
   const h = H();
-  if (!h) return S.town.introSeen ? createView() : introView();
+  if (!h) return createView();
   if (h.where === 'jail') return jailView();
   if (h.where === 'out') {
     if (h.battle) return battleView();
@@ -583,10 +586,6 @@ function buildView() {
     return exploreView();
   }
   return townView();
-}
-
-function introView() {
-  return { place: '灰街の冒険者　― 長生きはしない ―', text: [...INTRO, ...RULES], choices: [C('水辺へ', () => { S.town.introSeen = true; }, '', false, 'main')] };
 }
 
 function createView() {
@@ -684,6 +683,7 @@ function townView() {
     case 'grave': return graveView();
     case 'graves': return gravesView();
     case 'mansion': return mansionView();
+    case 'ask': return askView();
     case 'retire': return retireView();
     case 'gate': return gateView();
     default: break;
@@ -691,7 +691,7 @@ function townView() {
   h.sub = null;
   return {
     place: '街',
-    text: [townDesc()],
+    text: ui.arrival ? ARRIVAL : [townDesc()],
     choices: PLACES.map(([id, name, sub]) => C(name, () => { H().sub = id; }, sub)),
   };
 }
@@ -843,9 +843,19 @@ function mansionView() {
     text,
     choices: [
       C('施しを受ける', alms, '全快・持ち帰る魂 -1割'),
+      C('市長に聞く', () => { H().sub = 'ask'; ui.ask = null; }, '死・魂・職・年齢など'),
       C('市長の話を聞く', mayorTalk, '世界のはじまり'),
       back(null),
     ],
+  };
+}
+// 市長に聞く：遊びの決まりを、市長が表向きの言葉で答える
+function askView() {
+  const a = MAYOR_ASK.find((x) => x.id === ui.ask);
+  return {
+    place: '市長の館・聞く',
+    text: [a ? `市長${a.a}` : '市長「何か、聞きたいことでも？ わたしにわかることなら、何でも」'],
+    choices: [...MAYOR_ASK.map((x) => C(x.q, () => { ui.ask = x.id; }, '', false, x.id === ui.ask ? 'on' : '')), back('mansion', '館へ戻る')],
   };
 }
 function retireView() {
@@ -1030,6 +1040,7 @@ function render() {
     }
   }
   sc.scrollTop = 0;
+  if (ui.flash) { ui.flash = false; const f = $('#flash'); f.classList.remove('go'); void f.offsetWidth; f.classList.add('go'); }
 
   const ms = $('#msg');
   ms.replaceChildren();
@@ -1056,6 +1067,7 @@ function render() {
 }
 function act(fn) {
   ui.msgs = [];
+  ui.arrival = false;
   try { fn(); } catch (e) { console.error(e); hurt('（不具合が起きた。もう一度ためしてほしい）'); }
   save();
   render();
@@ -1105,11 +1117,20 @@ resetBtn.addEventListener('click', () => {
   }
   localStorage.removeItem(SAVE_KEY);
   S = newSave();
-  ui.msgs = []; ui.roll = null; ui.job = 'mushoku'; ui.end = null; ui.hag = null; ui.view = null; ui.info = null;
+  ui.msgs = []; ui.roll = null; ui.job = 'mushoku'; ui.end = null; ui.hag = null; ui.view = null; ui.info = null; ui.ask = null; ui.arrival = false;
   disarm();
   menu.hidden = true;
   render();
+  showTitle();
 });
+
+// ---------- 題名の画面（開くたびに出す。押すと遊びの画面へ）
+function showTitle() {
+  $('#titleGo').textContent = S.hero || S.town.gen > 0 ? 'つづきから' : 'はじめる';
+  $('#title').hidden = false;
+}
+$('#titleGo').addEventListener('click', () => { $('#title').hidden = true; });
 
 layout();
 render();
+showTitle();

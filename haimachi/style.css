@@ -112,6 +112,8 @@ body.rot #screen {
 .slot.main .label { color: var(--gold); }
 .slot.danger { border-color: #5a2d26; }
 .slot.back .label { color: #b9b3a6; }
+/* 今えらんでいる話 */
+.slot.on { border-color: #6a6357; background: #24211d; }
 
 /* 真ん中：場面 */
 #scene {
@@ -124,7 +126,7 @@ body.rot #screen {
   line-height: 1.6;
 }
 /* 降り続く灰（飾り） */
-#scene::before {
+#scene::before, #title::before {
   content: "";
   position: absolute;
   left: 0;
@@ -139,7 +141,7 @@ body.rot #screen {
   animation: ash 16s linear infinite;
 }
 @keyframes ash { to { transform: translateY(110px); } }
-@media (prefers-reduced-motion: reduce) { #scene::before { animation: none; } }
+@media (prefers-reduced-motion: reduce) { #scene::before, #title::before, #title .tbox, #flash.go { animation: none; } }
 /* 文字は灰の上に重ね、あふれたときだけ中でずらせる */
 #sceneText { position: relative; height: 100%; overflow-x: hidden; overflow-y: auto; padding: .45em .8em; }
 #scene .place {
@@ -206,6 +208,49 @@ body.rot #screen {
   background: linear-gradient(#1d1b18, #121110);
 }
 .stone p { margin: 0 0 .25em !important; }
+
+/* 題名の画面 */
+#title {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: radial-gradient(ellipse at center, #201e1a 0%, var(--bg) 72%);
+}
+#title[hidden] { display: none; }
+#title::before { opacity: .24; }
+#title .tbox { position: relative; text-align: center; animation: rise 1.6s ease-out both; }
+#title h1 {
+  margin: 0;
+  font-weight: normal;
+  font-size: 3.6em;
+  letter-spacing: .3em;
+  padding-left: .3em;
+  color: #e8e2d4;
+  text-shadow: 0 0 .6em rgba(0, 0, 0, .9);
+}
+#title p { margin: .7em 0 2.2em; font-size: 1.1em; color: var(--dim); letter-spacing: .4em; padding-left: .4em; }
+#titleGo {
+  all: unset;
+  padding: .65em 2.8em;
+  font-size: 1.2em;
+  border: 1px solid var(--gold);
+  color: var(--gold);
+  letter-spacing: .3em;
+  background: linear-gradient(#1c1a17, #121110);
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+#titleGo:active { background: #2a2622; }
+@keyframes rise { from { opacity: 0; transform: translateY(.6em); } to { opacity: 1; transform: none; } }
+/* 生まれるときの白い光 */
+#flash { position: absolute; inset: 0; z-index: 3; pointer-events: none; background: #f2eee4; opacity: 0; }
+#flash.go { animation: flash 1.3s ease-out; }
+@keyframes flash { 0% { opacity: 0; } 22% { opacity: .92; } 100% { opacity: 0; } }
 
 /* 設定 */
 #menu {

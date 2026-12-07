@@ -1,0 +1,117 @@
+:root {
+  --bg: #0c0b0a;
+  --panel: #141311;
+  --line: #2e2b26;
+  --text: #d8d3c6;
+  --dim: #8b857a;
+  --red: #c0614f;
+  --gold: #c8b27c;
+}
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: "Hiragino Mincho ProN", "Yu Mincho", "YuMincho", "Noto Serif JP", serif;
+  -webkit-text-size-adjust: 100%;
+}
+body {
+  min-height: 100vh;
+  background-image: radial-gradient(ellipse at top, #1b1916 0%, var(--bg) 65%);
+}
+#app {
+  max-width: 480px;
+  margin: 0 auto;
+  /* iPhone のホーム画面から開いたとき、上の時計や下のバーに重ならないように */
+  padding: max(14px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(40px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+h1 {
+  margin: 4px 0 0;
+  font-size: 17px;
+  font-weight: normal;
+  letter-spacing: .35em;
+  text-align: center;
+  color: var(--text);
+}
+h1 span {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  letter-spacing: .3em;
+  color: var(--dim);
+}
+
+/* 上の状態表示 */
+#status {
+  border: 1px solid var(--line);
+  background: var(--panel);
+  padding: 9px 12px;
+  font-size: 14px;
+  line-height: 1.65;
+}
+#status .town { font-size: 12px; color: var(--dim); }
+#status .hero b { color: var(--gold); font-weight: normal; }
+#status .bar { height: 4px; background: #2a2622; margin: 3px 0 2px; }
+#status .bar i { display: block; height: 100%; background: var(--red); transition: width .25s; }
+#status .row { display: flex; justify-content: space-between; }
+#status .stats { font-size: 12px; color: var(--dim); }
+
+/* 本文 */
+#story { min-height: 160px; font-size: 15px; line-height: 1.9; }
+#story .place {
+  font-size: 13px;
+  color: var(--gold);
+  letter-spacing: .15em;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 4px;
+  margin-bottom: 10px;
+}
+#story p { margin: 0 0 8px; white-space: pre-wrap; }
+#story hr { border: none; border-top: 1px dashed var(--line); margin: 12px 0; }
+.hurt { color: var(--red); }
+.good { color: var(--gold); }
+.dim { color: var(--dim); font-size: 13px; }
+.stat { font-size: 14px; letter-spacing: .02em; }
+.enemy { color: var(--text); font-size: 16px; }
+.stone {
+  margin: 6px auto 14px;
+  padding: 16px 14px;
+  max-width: 300px;
+  text-align: center;
+  border: 1px solid #3b3832;
+  border-radius: 46% 46% 4px 4px / 22% 22% 4px 4px;
+  background: linear-gradient(#1d1b18, #121110);
+}
+.stone p { margin: 0 0 6px !important; font-size: 14px; }
+
+/* 選択肢 */
+#choices { display: flex; flex-direction: column; gap: 6px; }
+.choice {
+  all: unset;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text);
+  font-size: 15px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.choice::before { content: "▸"; color: var(--dim); }
+.choice .sub { margin-left: auto; font-size: 12px; color: var(--dim); text-align: right; }
+.choice:hover:not(:disabled), .choice:focus-visible { border-color: #5c564b; background: #1b1a17; }
+.choice:active:not(:disabled) { background: #221f1b; }
+.choice:disabled { opacity: .38; cursor: default; }
+.choice.main { border-color: var(--gold); }
+.choice.main::before { color: var(--gold); }
+.choice.back { background: transparent; }
+.choice.danger { border-color: #5a2d26; }
+
+footer { margin-top: 24px; text-align: center; }
+#reset { all: unset; font-size: 11px; color: #5d584f; cursor: pointer; padding: 6px; }
+#reset.armed { color: var(--red); }

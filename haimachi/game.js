@@ -1,5 +1,6 @@
 'use strict';
-// 灰街の冒険者（試作）— 遊びの仕組みと画面
+// 灰街の冒険者（試作・題名は仮）— 遊びの仕組みと画面
+// 内部の名前 S.town.ash は「魂」（前は遺灰）。保存の形を変えないために名前はそのまま。
 
 const SAVE_KEY = 'haimachi-save-v1';
 const $ = (s) => document.querySelector(s);
@@ -35,7 +36,7 @@ function load() {
 function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch (e) { /* 保存できない環境 */ } }
 
 let S = load();
-const ui = { msgs: [], roll: null, job: 'mushoku', end: null };
+const ui = { msgs: [], roll: null, job: 'mushoku', end: null, hag: null };
 
 // ---------- 文章を出す
 function say(t, c) { ui.msgs.push({ t, c: c || '' }); }
@@ -81,10 +82,12 @@ function birth() {
     lv: 1, exp: 0, gold: r.gold, weapon: 'w0', armor: 'a0',
     items: { medicine: 1, goodmed: 0, elixir: 0 },
     where: 'town', sub: null, area: null, depth: 0,
-    kills: 0, deeds: [], battle: null, event: null, jail: 0, cup: null, cupHint: null,
+    kills: 0, deeds: [], battle: null, event: null, jail: 0, alms: 0,
   };
   ui.roll = null;
-  say(`${S.town.gen}代目の冒険者が、灰を払って立ち上がった。`);
+  ui.hag = null;
+  say(`水を飲み干して、${S.town.gen}代目として生まれた。`);
+  if (S.town.gen > 1 && chance(0.3)) dim('……何か、大事なことを忘れた気がする。');
 }
 
 function heal(n) { const h = H(); const v = Math.max(0, Math.min(n, h.maxHp - h.hp)); h.hp += v; return v; }
@@ -156,31 +159,45 @@ function randomGear(t) {
 
 // ---------- 生涯の終わり
 function epitaphLine(h) {
-  const opts = ['誰も泣かなかった。', '酒場では三日ほど噂になった。', '墓守だけが覚えている。……番号を。', 'その夜も、街には灰が降った。'];
+  const opts = ['誰も泣かなかった。', '酒場では三日ほど噂になった。', '墓守だけが覚えている。……番号を。', 'その夜も、街は平和だった。'];
   if (h.gold >= 100) opts.push(`懐の${h.gold}ゴールドは、翌朝には消えていた。`);
   if (h.kills >= 20) opts.push(`${h.kills}匹の魔物が、先に待っている。`);
   if (h.lv >= 8) opts.push('街の子どもが、しばらく真似をして遊んだ。');
   if (h.deeds.length) opts.push(`${h.deeds.join('と')}の主を倒した者として、少しだけ大きな石が置かれた。`);
   return pick(opts);
 }
+// 持ち帰る魂：レベル×3＋倒した数＋生きた日数÷90＋主を倒した数×8（最低2）。施し1回ごとに1割減る
+const almsKeep = (h) => Math.max(0, 1 - 0.1 * (h.alms || 0));
+const soulOf = (h) => Math.round(Math.max(2, h.lv * 3 + h.kills + Math.floor(h.days / 90) + h.deeds.length * 8) * almsKeep(h));
 function die(cause) {
   const h = H();
-  const ash = Math.max(2, h.lv * 3 + h.kills + Math.floor(h.days / 90) + h.deeds.length * 8);
+  const ash = soulOf(h);
   S.town.ash += ash;
   S.town.deaths += 1;
   const grave = { gen: h.gen, job: h.job, age: ageOf(h), lv: h.lv, cause, ash, weapon: h.weapon, dug: false, line: epitaphLine(h) };
   S.town.graves.unshift(grave);
   if (S.town.graves.length > 80) S.town.graves.length = 80;
-  ui.end = { type: 'death', grave, ash };
+  ui.end = { type: 'death', grave, ash, alms: h.alms || 0 };
+  S.hero = null;
+}
+function feast() {
+  const h = H();
+  const soul = Math.max(1, Math.round(soulOf(h) / 4));
+  S.town.ash += soul;
+  const grave = { gen: h.gen, job: h.job, age: ageOf(h), lv: h.lv, cause: '鎖の竜を倒し、王の宴に招かれて、戻らなかった', ash: soul, weapon: h.weapon, dug: false, line: '街の人は言った。「また、平和が守られた」' };
+  S.town.graves.unshift(grave);
+  if (S.town.graves.length > 80) S.town.graves.length = 80;
+  ui.end = { type: 'clear', gen: h.gen, ash: soul };
   S.hero = null;
 }
 function retire() {
   const h = H();
   const light = retireLight(h);
   S.town.light += light;
-  S.town.ash += h.lv;
+  const soul = Math.round(h.lv * almsKeep(h));
+  S.town.ash += soul;
   S.town.keepers.unshift({ gen: h.gen, job: h.job, age: ageOf(h), lv: h.lv, light });
-  ui.end = { type: 'retire', gen: h.gen, light, ash: h.lv };
+  ui.end = { type: 'retire', gen: h.gen, light, ash: soul };
   S.hero = null;
 }
 
@@ -241,7 +258,7 @@ function enemyTurn(take) {
   }
   if (e.special === 'double' && chance(0.25)) { hits = 2; hurt('枝が二本、同時に振り下ろされた。'); }
   if (e.special === 'inhale') {
-    if (b.phase === 'inhale') { b.phase = null; atk = Math.round(e.atk * 2.5); hurt('灰の息が吹きつけた。'); }
+    if (b.phase === 'inhale') { b.phase = null; atk = Math.round(e.atk * 2.5); hurt('火の息が吹きつけた。'); }
     else if (b.turn % 3 === 2) { b.phase = 'inhale'; hurt(`${e.name}が、大きく息を吸い込んだ。`); return; }
   }
   for (let i = 0; i < hits; i++) {
@@ -270,13 +287,9 @@ function bossDown() {
   const first = !S.town.cleared[h.area];
   S.town.cleared[h.area] = true;
   if (!h.deeds.includes(a.name)) h.deeds.push(a.name);
-  if (h.area === 'mountain') {
-    if (first) S.town.light += 30;
-    ui.end = { type: 'clear', gen: h.gen, first };
-    return;
-  }
-  if (first) good(`${a.name}の主を、初めて倒した。……それでも、誰もお前を勇者とは呼ばなかった。`);
-  else dim('この主が倒されるのは、初めてではない。墓守の帳面に、番号がひとつ増えるだけだ。');
+  if (h.area === 'mountain') { feast(); return; }
+  if (first) good(`${a.name}の主を、初めて倒した。……それでも、誰もお前を勇者とは呼ばなかった。その言葉を、誰も知らなかった。`);
+  else dim('この主を倒すのは、初めてではない気がする。……前の生で、だろうか。');
 }
 
 // ---------- 街の外
@@ -317,7 +330,7 @@ function drinkAndListen() {
   if (!passDays(1)) return;
   const v = heal(8);
   say(`安酒を流し込んだ。喉が焼ける。体力が${v}戻った。`);
-  if (chance(0.1)) { hurt('隣の男が「肩が当たった」と言って殴りかかってきた。'); damage(range(4, 12), '酒場の喧嘩で、運悪く頭を打った'); return; }
+  if (chance(0.1)) { hurt('隣の男が、上機嫌で肩を叩いてきた。強すぎた。'); damage(range(4, 12), '酒場で、上機嫌の男に肩を叩かれすぎた'); return; }
   dim(`隣の男の独り言：「${pick(RUMORS)}」`);
 }
 function diceBet(amount) {
@@ -330,20 +343,20 @@ function diceBet(amount) {
   else { h.gold -= amount; hurt(`${amount}ゴールド負けた。${me === house ? '同じ目は胴元の勝ちだ。' : ''}`); }
 }
 const cupReward = () => 80 + Math.floor(lightEff() / 2);
-// 六つの杯のうち、毒はひとつ。運がよければ匂いで気づける
+// 眠り杯：六つの杯のうち、ひとつに濃い水が入っている。飲むと全部忘れる（死ぬ）。運がよければ匂いで気づける
 function drinkPoison() {
   const h = H();
   let i = range(1, 6);
   const cup = range(1, 6);
   if (i === cup && h.luck >= 9 && chance(0.6)) {
-    good(`${i}番の杯から、かすかに苦い匂いがした。手を止めて、隣の杯に替えた。`);
+    good(`${i}番の杯から、甘すぎる匂いがした。手を止めて、隣の杯に替えた。`);
     i = (i % 6) + 1;
   }
   dim(`${i}番の杯を、一息に飲み干した。`);
-  if (i === cup) { hurt('……舌の奥が、痺れた。'); die('酒場の毒杯を選び間違えた'); return; }
+  if (i === cup) { hurt('……甘い。頭の中が、白くなっていく。'); die('酒場の眠り杯で、全部忘れた'); return; }
   const g = cupReward();
   h.gold += g;
-  good(`生きている。${g}ゴールドを受け取った。客たちが舌打ちした。`);
+  good(`まだ覚えている。${g}ゴールドを受け取った。客たちが、なぜか拍手した。`);
 }
 // 金があれば二階の部屋、なければ馬小屋
 function sleep() {
@@ -359,7 +372,7 @@ function sleep() {
   say(`金がないので、裏の馬小屋の藁で眠った。体力が${v}戻った。`);
   if (h.gold > 0 && chance(0.15)) {
     const l = Math.max(1, Math.floor(h.gold * (0.1 + Math.random() * 0.2)));
-    h.gold -= l; hurt(`朝、財布が軽かった。${l}ゴールド盗られた。`);
+    h.gold -= l; hurt(`朝、財布が軽かった。誰かが${l}ゴールド「借りた」らしい。悪気はない。`);
   }
 }
 function doWork(w) {
@@ -383,7 +396,7 @@ function doWork(w) {
 function sendToJail(years) {
   const h = H();
   h.where = 'jail'; h.jail = years; h.sub = null;
-  hurt(`牢屋に放り込まれた。刑期は${years}年。`);
+  hurt(`王の番人に、やすらぎの家へ連れていかれた。期間は${years}年。`);
 }
 function pickpocket() {
   const h = H();
@@ -406,8 +419,8 @@ function breakIn() {
     return;
   }
   const r = Math.random();
-  if (r < 0.3) { hurt('空き家ではなかった。寝ていた主人が、斧を持って起きてきた。'); damage(range(15, 35), '空き家だと思った家の主人に、斧で割られた'); }
-  else if (r < 0.7) { hurt('窓から出たところで、憲兵と目が合った。'); sendToJail(range(1, 2)); }
+  if (r < 0.3) { hurt('空き家ではなかった。主人はにこにこ笑って、斧を持ってきた。'); damage(range(15, 35), '空き家だと思った家の主人に、笑顔で斧を振るわれた'); }
+  else if (r < 0.7) { hurt('窓から出たところで、王の番人と目が合った。'); sendToJail(range(1, 2)); }
   else { hurt('番犬がいた。'); damage(range(5, 12), '忍び込んだ家の番犬に噛み殺された'); }
 }
 const TRASH = [
@@ -436,30 +449,30 @@ function serve() {
   const years = h.jail;
   for (let i = 0; i < years; i++) {
     if (!passDays(360)) return;
-    if (chance(0.06)) { die('牢屋で冬を越せなかった'); return; }
+    if (chance(0.06)) { die('やすらぎの家で、水を飲みすぎた'); return; }
   }
   h.jail = 0; h.where = 'town'; h.sub = null; h.hp = h.maxHp;
-  say(`${years}年が過ぎ、通りに放り出された。街は少しも変わっていなかった。`);
+  say(`${years}年が過ぎ、通りに送り出された。何をして入ったのか、もう覚えていない。街は少しも変わっていなかった。`);
 }
 function tryEscape() {
   const h = H();
   if (!passDays(7)) return;
   if (chance(0.2 + h.dex * 0.02 + (h.job === 'touzoku' ? 0.15 : 0))) {
     h.jail = 0; h.where = 'town'; h.sub = null;
-    good('看守の居眠りの隙に、壁の穴から抜け出した。');
+    good('番人の居眠りの隙に、窓から抜け出した。');
     return;
   }
-  hurt('看守に見つかった。刑期が1年延びた。');
+  hurt('番人に見つかった。「まだ水が足りないようですね」期間が1年延びた。');
   h.jail += 1;
-  damage(range(8, 18), '脱獄に失敗し、看守に殴り殺された');
+  damage(range(8, 18), 'やすらぎの家から抜け出そうとして、番人に優しく殴られた');
 }
 function townDesc() {
   const l = S.town.light;
-  if (S.town.cleared.mountain) return '灰は止んだ。街の者は、空が青いことを知った。それでも冒険者は、相変わらず長生きしない。';
-  if (l >= 60) return '夜でも明るい通り。冒険者を見て、頭を下げる者もいる。山の竜は、今日も眠っている。';
-  if (l >= 30) return '灯の並ぶ通り。灰はまだ降るが、子どもが外で遊んでいる。';
-  if (l >= 10) return '灰の街。通りの灯が、少しだけ増えた。山のほうから、寝息のような風が吹く。';
-  return '灰が降り続く街。山の竜の寝息だという。灯はまばらで、人々は冒険者を見ると笑う。';
+  if (S.town.cleared.mountain && chance(0.3)) return '今日も晴れ。山の竜が一度倒されたことを、もう誰も覚えていない。';
+  if (l >= 60) return '晴れた通りに、灯がともっている。人々はよく笑い、ときどき、ふと黙り込む。';
+  if (l >= 30) return '晴れた通り。子どもたちが竜退治ごっこをしている。竜の役はいるが、退治する役の呼び名がない。';
+  if (l >= 10) return '今日も晴れ。通りの灯が、少しだけ増えた。';
+  return '今日も晴れ。通りの誰もが笑っていて、誰も何も問わない。';
 }
 // 今いちばん効く薬（足りない体力を埋められる中で一番安いもの。なければ一番強いもの）
 function bestPotion(h) {
@@ -497,30 +510,36 @@ function buildView() {
 }
 
 function introView() {
-  return { place: '灰街の冒険者　― 長生きはしない ―', text: [...INTRO, ...RULES], choices: [C('起き上がる', () => { S.town.introSeen = true; }, '', false, 'main')] };
+  return { place: '灰街の冒険者　― 長生きはしない ―', text: [...INTRO, ...RULES], choices: [C('水辺へ', () => { S.town.introSeen = true; }, '', false, 'main')] };
 }
 
 function createView() {
   if (!ui.roll) ui.roll = rollBody();
   if (!S.town.jobs.includes(ui.job)) ui.job = 'mushoku';
+  if (!ui.hag) ui.hag = S.town.gen === 0 ? HAG_LINES[0] : pick(HAG_LINES);
   const r = ui.roll, j = JOBS[ui.job], b = j.bonus;
   const show = (label, base, bonus) => `${label} ${base + (bonus || 0)}${bonus ? `（${bonus > 0 ? '+' : ''}${bonus}）` : ''}`;
   const text = [
-    `灰の中から、${S.town.gen + 1}代目の冒険者が起き上がろうとしている。`,
-    '賽を振って、体を決めろ。振り直しはただだ。',
+    `婆${ui.hag}`,
     { t: [show('体力', r.maxHp, b.maxHp), show('腕力', r.str, b.str), show('守り', r.def, b.def)].join('　'), c: 'stat' },
     { t: [show('器用', r.dex, b.dex), show('運', r.luck, b.luck), `年齢 ${r.age}`, `所持金 ${r.gold}G`].join('　'), c: 'stat' },
     { t: `職：${j.name}　${j.desc}`, c: 'dim' },
+    { t: `魂 ${S.town.ash}`, c: 'good' },
   ];
-  if (S.town.jobs.length === 1) text.push({ t: '墓守に遺灰を渡せば、職を授かれる。', c: 'dim' });
-  const ch = [C('賽を振り直す', () => { ui.roll = rollBody(); })];
-  if (S.town.jobs.length > 1) {
-    const own = JOB_ORDER.filter((id) => S.town.jobs.includes(id));
+  if (S.town.gen === 0) text.push({ t: '死ぬと魂が貯まる。魂を使えば、魂が覚えている職を開ける。', c: 'dim' });
+  const ch = [C('くじを引き直す', () => { ui.roll = rollBody(); }, '何度でも', false, '', 'L1')];
+  const own = JOB_ORDER.filter((id) => S.town.jobs.includes(id));
+  if (own.length > 1) {
     const next = own[(own.indexOf(ui.job) + 1) % own.length];
-    ch.push(C('職を変える', () => { ui.job = next; }, `今：${j.name} → 次：${JOBS[next].name}`));
+    ch.push(C('職を選ぶ', () => { ui.job = next; }, `今：${j.name} → 次：${JOBS[next].name}`, false, '', 'L2'));
   }
-  ch.push(C('この体で生きる', birth, '', false, 'main'));
-  return { place: '灰の中', text, choices: ch };
+  const lockedId = JOB_ORDER.find((k) => !S.town.jobs.includes(k));
+  if (lockedId) {
+    const lj = JOBS[lockedId];
+    ch.push(C(`職を開く：${lj.name}`, () => { S.town.ash -= lj.cost; S.town.jobs.push(lockedId); ui.job = lockedId; good(`魂が、${lj.name}だった生を思い出した。`); }, `魂 ${lj.cost}`, S.town.ash < lj.cost, '', 'L3'));
+  }
+  ch.push(C('水を飲んで生まれる', birth, `${S.town.gen + 1}代目として`, false, 'main', 'R1'));
+  return { place: '水辺', text, choices: ch };
 }
 
 function endView() {
@@ -534,9 +553,9 @@ function endView() {
         { t: `享年${g.age}　レベル${g.lv}`, c: 'stone' },
         { t: `${g.cause}。`, c: 'stone' },
         { t: g.line, c: 'stone' },
-        { t: `遺灰 ${e.ash} を墓守が預かった。（預かっている灰：${S.town.ash}）`, c: 'dim' },
+        { t: `魂 ${e.ash} が水辺へ戻った。（魂：${S.town.ash}）${e.alms ? `　施しで${Math.min(100, e.alms * 10)}%薄れた` : ''}`, c: 'dim' },
       ],
-      choices: [C('次の者を起こす', () => { ui.end = null; }, '', false, 'main')],
+      choices: [C('水辺へ', () => { ui.end = null; }, '', false, 'main')],
     };
   }
   if (e.type === 'retire') {
@@ -544,23 +563,25 @@ function endView() {
       place: '灯の塔',
       text: [
         `${e.gen}代目は、灯守になった。`,
-        '塔の上から、自分が歩いた通りが見える。思っていたより、狭い街だった。',
-        { t: `街の灯 +${e.light}（街の灯：${S.town.light}）　遺灰 +${e.ash}`, c: 'good' },
+        '塔の上から、自分が歩いた通りが見える。思っていたより、狭い世界だった。',
+        { t: `街の灯 +${e.light}（街の灯：${S.town.light}）　魂 +${e.ash}`, c: 'good' },
       ],
-      choices: [C('次の者を起こす', () => { ui.end = null; }, '', false, 'main')],
+      choices: [C('水辺へ', () => { ui.end = null; }, '', false, 'main')],
     };
   }
-  // 灰竜を倒した
+  // 鎖の竜を倒した：王の宴に招かれ、戻らない
   return {
-    place: '灰吹き山・頂',
+    place: '王の宴',
     text: [
-      '灰竜が、山の頂で動かなくなった。',
-      '最後の寝息が空へ昇っていき、やがて、灰が止んだ。',
-      '街の者は、竜を倒した者を何と呼べばいいのか、わからなかった。この街には、その言葉がなかった。',
-      `${e.gen}代目の名は、墓守の帳面に……やはり番号で記された。`,
-      e.first ? { t: '街の灯 +30', c: 'good' } : { t: '（この山の竜が倒されるのは、初めてではない。竜は、また来る）', c: 'dim' },
+      '鎖の竜が、山の頂で動かなくなった。',
+      '街へ戻ると、市長がにこにこと出迎えた。「王が、あなたを宴にお招きです」',
+      '宴の席は温かく、甘く、満ち足りていた。もう何も心配しなくてよかった。',
+      `${e.gen}代目は、それきり戻らなかった。`,
+      '街の人は言った。「また、平和が守られた」',
+      { t: '翌朝、山の上で、また鎖が鳴った。竜は死なない。', c: 'dim' },
+      { t: `呑まれた魂は、ほとんど水辺へ戻らなかった。……それでも、少しだけ戻ってきた。（魂 +${e.ash}）`, c: 'dim' },
     ],
-    choices: [C('街へ戻る', () => { ui.end = null; const h = H(); h.where = 'town'; h.sub = null; h.area = null; h.depth = 0; }, '', false, 'main')],
+    choices: [C('水辺へ', () => { ui.end = null; }, '', false, 'main')],
   };
 }
 
@@ -573,14 +594,14 @@ function townView() {
     case 'alley': return alleyView();
     case 'grave': return graveView();
     case 'graves': return gravesView();
-    case 'jobs': return jobsView();
+    case 'mansion': return mansionView();
     case 'retire': return retireView();
     case 'gate': return gateView();
     default: break;
   }
   h.sub = null;
   return {
-    place: '灰の街',
+    place: '街',
     text: [townDesc()],
     choices: PLACES.map(([id, name, sub]) => C(name, () => { H().sub = id; }, sub)),
   };
@@ -590,12 +611,12 @@ function tavernView() {
   const h = H();
   return {
     place: '酒場',
-    text: ['煤けた梁の下で、酔っ払いたちがこちらを見て笑っている。'],
+    text: ['明るい酒場。客たちは昼から上機嫌で、誰も明日のことを考えていない。'],
     choices: [
       C('眠る', sleep, h.gold >= 8 ? '8G・全快' : '馬小屋・少し回復'),
       C('一杯やって噂を聞く', drinkAndListen, '3G・1日・少し回復', h.gold < 3),
       C('賽で賭ける', () => diceBet(10), '10G・大きい目が勝ち', h.gold < 10),
-      C('毒杯をあおる', drinkPoison, `六つに一つが毒・${cupReward()}G`, false, 'danger'),
+      C('眠り杯をあおる', drinkPoison, `六つに一つが濃い水・${cupReward()}G`, false, 'danger'),
       back(null),
     ],
   };
@@ -604,7 +625,7 @@ function workView() {
   const h = H(), age = ageOf(h);
   return {
     place: '仕事斡旋所',
-    text: ['窓口の男は、お前の顔を見ずに帳面をめくった。「時間と体を売れ。金はやる」'],
+    text: ['窓口の男は、にこにこと帳面をめくった。「お仕事ですね。王のおかげで、仕事はいくらでもありますよ」'],
     choices: [
       ...WORKS.map((w) => {
         const tooOld = !!(w.maxAge && age > w.maxAge);
@@ -630,7 +651,7 @@ function shopView() {
   ch.push(C(`${m.name}を買う`, () => { h.gold -= m.price; h.items[mk] += 1; good(`${m.name}を買った。`); }, `${m.price}G・体力${m.heal}回復`, h.gold < m.price));
   ch.push(back(null));
   const text = [
-    '店主は売れ残りの剣を磨きながら言った。「街に灯が増えりゃ、いい品も入るんだがな」',
+    '店主は暇そうに剣を磨いている。「平和な世の中で武具を買うのは、冒険者さんくらいですよ。灯が増えれば、いい品も入るんですがね」',
   ];
   if (t < 3) text.push({ t: `街の灯が${t === 1 ? 15 : 40}になると、品揃えが増える。`, c: 'dim' });
   return { place: '武具屋', text, choices: ch };
@@ -638,7 +659,7 @@ function shopView() {
 function alleyView() {
   return {
     place: '裏路地',
-    text: ['濡れた石畳とゴミの山。壁にもたれた男たちが、お前の財布の膨らみを目で測っている。'],
+    text: ['路地まで明るい。誰も鍵をかけない。誰も疑わない。……ただ、王の番人だけは、よく見ている。'],
     choices: [
       C('ゴミを漁る', scavenge, '1日・たまに掘り出し物'),
       C('スリを働く', pickpocket, '器用さが頼り・1日', false, 'danger'),
@@ -653,12 +674,11 @@ function graveView() {
   return {
     place: '墓地',
     text: [
-      '灰をかぶった墓石が、番号だけを刻まれて並んでいる。奥には灯の塔。',
-      `墓守「預かっている灰は ${S.town.ash}。墓は ${S.town.graves.length}。灯守は ${S.town.keepers.length}」`,
+      '前の生たちの墓が、番号だけを刻まれて並んでいる。花はいつも新しい。奥には灯の塔。',
+      `墓守「墓は ${S.town.graves.length}。灯守は ${S.town.keepers.length}。……誰の墓かなんて、気にしなくていいんですよ」`,
     ],
     choices: [
       C('墓碑を読む', () => { h.sub = 'graves'; }),
-      C('職を授かる', () => { h.sub = 'jobs'; }, '遺灰を使う'),
       C('灯守になる', () => { h.sub = 'retire'; }, can ? `引退・街の灯 +${retireLight(h)}` : 'レベル5から', !can),
       back(null),
     ],
@@ -672,24 +692,43 @@ function gravesView() {
   }
   return { place: '墓地・墓碑', text, choices: [back('grave', '墓地へ戻る')] };
 }
-function jobsView() {
-  const text = ['墓守「灰をくれれば、次に起き上がる者に職を授けよう。今のお前ではない。次の者だ」', { t: `預かっている灰：${S.town.ash}`, c: 'good' }];
-  const id = JOB_ORDER.find((k) => !S.town.jobs.includes(k));
-  const ch = [];
-  if (id) {
-    const j = JOBS[id];
-    text.push({ t: `次に授かれる職　${j.name}：${j.desc}`, c: 'dim' });
-    ch.push(C(`${j.name}を授かる`, () => { S.town.ash -= j.cost; S.town.jobs.push(id); good(`「${j.name}」を授かった。次の者から選べる。`); }, `遺灰 ${j.cost}`, S.town.ash < j.cost));
-  } else text.push({ t: 'もう授けられる職はない。', c: 'dim' });
-  ch.push(back('grave', '墓地へ戻る'));
-  return { place: '墓地・墓守の小屋', text, choices: ch };
+// 市長の館：市長は飾り。表向きの話しか知らない
+function alms() {
+  const h = H();
+  if (!passDays(1)) return;
+  h.alms = (h.alms || 0) + 1;
+  h.hp = h.maxHp;
+  good('甘い実をもらった。口に入れると、心配ごとがすっと消えた。体力が全快した。');
+  dim(h.alms >= 10 ? '……何を覚えておきたかったのか、もう思い出せない。' : '……何を心配していたんだっけ。');
+}
+function mayorTalk() {
+  const i = (S.town.talk || 0) % MAYOR_TALKS.length;
+  S.town.talk = i + 1;
+  say(`市長${MAYOR_TALKS[i]}`);
+}
+function mansionView() {
+  const h = H(), n = h.alms || 0;
+  const text = [
+    '白い館。門は開け放たれていて、誰でも入れる。市長は今日も、にこにこしている。',
+    '市長「よく来ましたね。王のおかげで、今日も平和です」',
+  ];
+  if (n) text.push({ t: `施しを受けた回数 ${n}（この生で持ち帰れる魂 -${Math.min(100, n * 10)}%）`, c: 'dim' });
+  return {
+    place: '市長の館',
+    text,
+    choices: [
+      C('施しを受ける', alms, '全快・持ち帰る魂 -1割'),
+      C('市長の話を聞く', mayorTalk, '世界のはじまり'),
+      back(null),
+    ],
+  };
 }
 function retireView() {
   const h = H();
   return {
     place: '灯の塔',
     text: [
-      '塔の上で、灯守たちが油を注ぎ足している。灯の数だけ、街は明るい。',
+      '塔の上で、灯守たちが小さな火を守っている。水を最後まで飲まずに、年をとった者たちだ。',
       '灯守になれば、二度と冒険には出られない。墓にも入らない。',
       { t: `街の灯 ${S.town.light} → ${S.town.light + retireLight(h)}`, c: 'good' },
       '本当に、ここで終えるか？',
@@ -705,14 +744,14 @@ function gateView() {
       `危険度 ${a.danger}・深さ${a.depth}${S.town.cleared[id] ? '・主は倒された' : ''}`, false, id === 'mountain' ? 'danger' : '');
   });
   ch.push(back(null));
-  return { place: '街の門', text: ['門番があくびをしながら言った。「どこへ行くのも勝手だ。山には竜がいる。戻ってこなくても、誰も探さない」'], choices: ch };
+  return { place: '街の門', text: ['門番が不思議そうに言った。「外は危ないですよ。……どうして出るんです？ 中にいれば、何も困らないのに」'], choices: ch };
 }
 function jailView() {
   const h = H();
   return {
-    place: '牢屋',
-    text: ['湿った藁と、壁に刻まれた無数の線。前にここにいた者たちが、日を数えた跡だ。', `刑期：あと${h.jail}年`],
-    choices: [C('刑期を勤める', serve, `${h.jail}年が過ぎる`), C('脱獄を試みる', tryEscape, '器用さが頼り', false, 'danger')],
+    place: 'やすらぎの家',
+    text: ['白い部屋。毎朝、水が一杯運ばれてくる。飲むと、ここにいる理由がどうでもよくなる。', `あと${h.jail}年`],
+    choices: [C('おとなしく過ごす', serve, `${h.jail}年が過ぎる`), C('抜け出す', tryEscape, '器用さが頼り', false, 'danger')],
   };
 }
 
@@ -720,7 +759,7 @@ function exploreView() {
   const h = H(), a = AREAS[h.area];
   const text = [];
   if (h.depth === 0) text.push(a.desc);
-  if (h.depth >= a.depth) text.push('主のいなくなった最奥。灰の落ちる音しかしない。');
+  if (h.depth >= a.depth) text.push('主のいなくなった最奥。風の音しかしない。');
   text.push(hpLine(h));
   const ch = [];
   if (h.depth < a.depth) {
@@ -775,7 +814,7 @@ function renderTop() {
   const t = S.town, h = H(), top = $('#top');
   top.replaceChildren();
   top.appendChild(el('span', 'gold', h ? `${h.gold}G` : ''));
-  top.appendChild(el('span', 'town', `灯 ${t.light}・遺灰 ${t.ash}・墓 ${t.graves.length}`));
+  top.appendChild(el('span', 'town', `灯 ${t.light}・魂 ${t.ash}・墓 ${t.graves.length}`));
   const life = el('div', 'life');
   life.appendChild(el('span', 'lbl', '体力'));
   const bar = el('div', 'bar');
@@ -808,12 +847,12 @@ function renderSide() {
     ]);
   } else {
     lines($('#stats'), [
-      ['灰の街', 'who'],
+      ['水辺', 'who'],
       [`墓 ${t.graves.length}`],
       [`灯守 ${t.keepers.length}`],
       [`職 ${t.jobs.length} / ${JOB_ORDER.length}`],
     ]);
-    lines($('#gearText'), [['街の灯', 'k'], [String(t.light)], ['遺灰', 'k'], [String(t.ash)]]);
+    lines($('#gearText'), [['街の灯', 'k'], [String(t.light)], ['魂', 'k'], [String(t.ash)]]);
   }
 }
 const SLOT_INDEX = { L1: 0, L2: 1, L3: 2, L4: 3, R1: 4, R2: 5, R3: 6, R4: 7 };
@@ -938,7 +977,7 @@ resetBtn.addEventListener('click', () => {
   }
   localStorage.removeItem(SAVE_KEY);
   S = newSave();
-  ui.msgs = []; ui.roll = null; ui.job = 'mushoku'; ui.end = null;
+  ui.msgs = []; ui.roll = null; ui.job = 'mushoku'; ui.end = null; ui.hag = null;
   disarm();
   menu.hidden = true;
   render();

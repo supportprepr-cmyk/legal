@@ -1,7 +1,7 @@
 'use strict';
 // 電波がなくても遊べるように、最初に開いたときにファイルを端末へしまっておく。
 // ゲームを直して公開し直すときは、VERSION の数字を1つ上げること（上げないと古いまま）。
-const VERSION = 'haimachi-v4';
+const VERSION = 'haimachi-v5';
 const FILES = [
   './',
   'index.html',

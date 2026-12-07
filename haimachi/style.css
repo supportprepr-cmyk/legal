@@ -192,6 +192,8 @@ body.rot #screen {
 /* 文字の色 */
 .hurt { color: var(--red); }
 .good { color: var(--gold); }
+/* 本当の話のかけら */
+.frag { color: var(--gold); border-left: 2px solid var(--gold); padding-left: .5em; }
 .dim { color: var(--dim); font-size: .92em; }
 .stat { letter-spacing: .02em; }
 .stone {

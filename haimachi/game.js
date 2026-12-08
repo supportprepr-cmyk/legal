@@ -84,7 +84,7 @@ function birth() {
     lv: 1, exp: 0, gold: r.gold, weapon: 'w0', armor: 'a0',
     items: { medicine: 1, goodmed: 0, elixir: 0 },
     where: 'town', sub: null, area: null, depth: 0,
-    kills: 0, deeds: [], battle: null, event: null, jail: 0, alms: 0, slain: {}, trash: 0, loot: 0, soulGot: 0,
+    kills: 0, deeds: [], battle: null, event: null, jail: 0, slain: {}, trash: 0, loot: 0, soulGot: 0,
   };
   ui.roll = null;
   ui.hag = null;
@@ -217,8 +217,9 @@ function toWaterside() {
 
 // ---------- 生涯の終わり
 function epitaphLine(h) {
-  const opts = ['誰も泣かなかった。', '酒場では三日ほど噂になった。', '墓守だけが覚えている。……番号を。', 'その夜も、街は平和だった。'];
-  if (h.gold >= 100) opts.push(`懐の${h.gold}ゴールドは、翌朝には消えていた。`);
+  const opts = ['誰も泣かなかった。', '酒場では三日ほど噂になった。', '墓守だけが覚えている。……番号を。', 'その夜も、街は平和だった。', '墓に、王のパンが一切れ供えられた。'];
+  if (h.gold >= 100) opts.push(`懐の${h.gold}ゴールドは、翌朝には消えていた。`, `懐の${h.gold}ゴールドを、街の人はうらやましがった。本人のことは、すぐ忘れた。`);
+  if (h.gold <= 0) opts.push('金貨を一枚も持たずに死んだ。街の人は、それをいちばん気の毒がった。');
   if (h.kills >= 20) opts.push(`${h.kills}匹の魔物が、先に待っている。`);
   if (h.lv >= 8) opts.push('街の子どもが、しばらく真似をして遊んだ。');
   if (h.deeds.length) opts.push(`${h.deeds.join('と')}の主を倒した者として、少しだけ大きな石が置かれた。`);
@@ -226,16 +227,13 @@ function epitaphLine(h) {
 }
 // ---------- 魂
 // 魂が戻るのは、主を討ったとき（その場で）と、レベル10を過ぎて灯守になったときだけ。死んでも戻らない。
-// 館の甘い実（施し）を1回もらうごとに、この生で戻る魂が1割減る
-const almsKeep = (h) => Math.max(0, 1 - 0.1 * (h.alms || 0));
 const retireSoul = (h) => Math.max(0, Math.floor((h.lv - 8) / 2));
 function gainSoul(base) {
   const h = H();
-  const n = Math.max(0, Math.round(base * almsKeep(h)));
+  const n = Math.max(0, Math.round(base));
   S.town.ash += n;
   h.soulGot = (h.soulGot || 0) + n;
   if (n) good(`魂が${n}戻った。（魂 ${S.town.ash}）`);
-  else dim('……魂は、何も覚えていなかった。甘い実のせいだ。');
   return n;
 }
 function die(cause) {
@@ -486,7 +484,7 @@ function sleep() {
   if (h.gold >= 8) {
     h.gold -= 8;
     if (!passDays(1)) return;
-    h.hp = h.maxHp; good('二階の部屋で、屋根の下で眠った。体力が全快した。（8G）');
+    h.hp = h.maxHp; good('二階の部屋で眠った。枕元に、王のパン。体力が全快した。（8G）');
     return;
   }
   if (!passDays(1)) return;
@@ -507,7 +505,7 @@ function doWork(w) {
   }
   if (!passDays(w.days)) return;
   h.gold += g;
-  say(`${w.name}で${w.span}働いた。${g}ゴールドを受け取った。`);
+  say(`${w.name}で${w.span}働いた。王の金貨を${g}ゴールド分受け取った。`);
   if (w.days >= 180) h.hp = h.maxHp;
   if (w.id === 'gesui') {
     if (chance(0.1)) { loseMaxHp(5); hurt('下水の熱にやられた。体が一回り弱くなった。（最大体力-5）'); }
@@ -627,15 +625,22 @@ function tryEscape() {
   h.jail += 1;
   damage(range(8, 18), 'やすらぎの家から抜け出そうとして、番人に優しく殴られた');
 }
-// 場所の一言：その場所に来たときに一つ選び、いる間は変えない
-function placeLine(key, list) {
-  if (ui.lineKey !== key || !ui.line) { ui.lineKey = key; ui.line = pick(list); }
-  return ui.line;
+// 場所の一言：その場所に来たときに一つ選び、いる間は変えない（slot で、同じ場所の二行目を別に覚える）
+function placeLine(key, list, slot = 'a') {
+  if (ui.lineKey !== key || !ui.line) { ui.lineKey = key; ui.line = {}; }
+  if (!ui.line[slot]) ui.line[slot] = pick(list);
+  return ui.line[slot];
 }
 function townDesc() {
   const l = S.town.light;
   const list = l >= 40 ? TOWN_LINES.high : l >= 15 ? TOWN_LINES.mid : TOWN_LINES.low;
   return placeLine('town', S.town.cleared.mountain ? [...list, TOWN_CLEARED] : list);
+}
+// 街の人は、お前の懐を見ている
+function townGoldLine() {
+  const g = H().gold;
+  const tier = g >= 300 ? 'rich' : g >= 60 ? 'some' : g <= 0 ? 'none' : null;
+  return tier ? { t: placeLine('town', GOLD_LINES[tier], tier), c: 'dim' } : null;
 }
 // 今いちばん効く薬（足りない体力を埋められる中で一番安いもの。なければ一番強いもの）
 function bestPotion(h) {
@@ -793,7 +798,7 @@ function townView() {
   const ch = PLACES.map(([id, name]) => C(name, () => { H().sub = id; }));
   // 右下：灯の通り（街の灯が最初の場所の分に届くまでは、暗くて入れない）
   ch.push(C('灯の通り', () => { H().sub = 'street'; }, S.town.light < first ? `灯${first}` : '', S.town.light < first, '', 'R4'));
-  return { place: '街', text: ui.arrival ? ARRIVAL : [townDesc()], choices: ch };
+  return { place: '街', text: ui.arrival ? ARRIVAL : [townDesc(), townGoldLine()].filter(Boolean), choices: ch };
 }
 
 // ---------- 灯の通り（街の灯がともるたびに、場所が一つずつ開く）
@@ -1010,29 +1015,16 @@ function gravesView() {
   return { place: '墓地・墓碑', text, choices: [back('grave', '墓地へ戻る')] };
 }
 // 市長の館：市長は飾り。表向きの話しか知らない
-function alms() {
-  const h = H();
-  if (!passDays(1)) return;
-  h.alms = (h.alms || 0) + 1;
-  h.hp = h.maxHp;
-  good('甘い実をもらった。心配ごとがすっと消えた。体力が全快した。');
-  dim(h.alms >= 10 ? '……何を覚えておきたかったのか、もう思い出せない。' : '……何を心配していたんだっけ。');
-  if (h.alms === 1) dim(ALMS_NOTE);
-}
 function mayorTalk() {
   const i = (S.town.talk || 0) % MAYOR_TALKS.length;
   S.town.talk = i + 1;
   say(`市長${MAYOR_TALKS[i]}`);
 }
 function mansionView() {
-  const h = H(), n = h.alms || 0;
-  const text = [placeLine('mansion', MANSION_LINES)];
-  if (n) text.push({ t: `甘い実 ${n}回　戻る魂 -${Math.min(100, n * 10)}%`, c: 'dim' });
   return {
     place: '市長の館',
-    text,
+    text: [placeLine('mansion', MANSION_LINES)],
     choices: [
-      C('施しを受ける', alms, '魂-1割'),
       C('市長に聞く', () => { H().sub = 'ask'; ui.ask = null; }),
       C('市長の話を聞く', mayorTalk),
       back(null),
@@ -1055,7 +1047,7 @@ function retireView() {
     text: [
       '塔の上で、灯守たちが小さな火を守っている。',
       '灯守になれば、もう冒険には出られない。墓にも入らない。',
-      { t: `街の灯 ${S.town.light} → ${S.town.light + retireLight(h)}${retireSoul(h) ? `　魂 +${Math.round(retireSoul(h) * almsKeep(h))}` : ''}`, c: 'good' },
+      { t: `街の灯 ${S.town.light} → ${S.town.light + retireLight(h)}${retireSoul(h) ? `　魂 +${retireSoul(h)}` : ''}`, c: 'good' },
       '本当に、ここで終えるか？',
     ],
     choices: [C('灯守になる', retire, '', false, 'main'), back('grave', 'やめておく')],

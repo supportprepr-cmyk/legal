@@ -37,7 +37,7 @@ function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } cat
 
 let S = load();
 // arrival：初めて街に着いた場面。flash：生まれるときの白い光。ask：市長に聞いていること
-const ui = { msgs: [], roll: null, job: 'mushoku', end: null, hag: null, view: null, info: null, ask: null, arrival: false, flash: false };
+const ui = { msgs: [], roll: null, job: 'mushoku', end: null, hag: null, view: null, info: null, ask: null, arrival: false, flash: false, lineKey: null, line: null };
 
 // ---------- 文章を出す
 function say(t, c) { ui.msgs.push({ t, c: c || '' }); }
@@ -59,42 +59,47 @@ const wage = (base) => Math.round(base * (1 + lightEff() / 40));
 const retireLight = (h) => h.lv * 4 + Math.min(30, Math.floor(h.gold / 25));
 const BET_LIMIT = 200;
 
-function rollBody() {
+// くじ：職ごとの幅の中で数を出す。二つの乱数の平均なので、真ん中あたりが出やすい
+const dice = ([lo, hi]) => lo + Math.round(((Math.random() + Math.random()) / 2) * (hi - lo));
+function rollBody(job) {
+  const j = JOBS[job], d = j.dice;
   return {
-    maxHp: (d6() + d6() + d6()) * 4 + 20,
-    str: d6() + d6() + 2,
-    def: d6() + d6(),
-    dex: d6() + d6(),
-    luck: d6() + d6(),
-    age: 15 + d6(),
-    gold: range(5, 25),
+    job,
+    maxHp: dice(d.maxHp), str: dice(d.str), def: dice(d.def), dex: dice(d.dex), luck: dice(d.luck),
+    age: dice(j.age || DICE_AGE),
+    gold: dice(j.gold || DICE_GOLD),
   };
 }
 
 function birth() {
-  const r = ui.roll, b = JOBS[ui.job].bonus;
+  const r = ui.roll, j = JOBS[r.job];
+  if (S.town.ash < j.cost) return;
+  S.town.ash -= j.cost;
   S.town.gen += 1;
-  const maxHp = r.maxHp + (b.maxHp || 0);
   S.hero = {
-    gen: S.town.gen, job: ui.job, startAge: r.age, days: 0,
-    maxHp, hp: maxHp,
-    str: r.str + (b.str || 0), def: Math.max(0, r.def + (b.def || 0)),
-    dex: r.dex + (b.dex || 0), luck: r.luck + (b.luck || 0),
+    gen: S.town.gen, job: r.job, startAge: r.age, days: 0,
+    maxHp: r.maxHp, hp: r.maxHp,
+    str: r.str, def: r.def, dex: r.dex, luck: r.luck,
     lv: 1, exp: 0, gold: r.gold, weapon: 'w0', armor: 'a0',
     items: { medicine: 1, goodmed: 0, elixir: 0 },
     where: 'town', sub: null, area: null, depth: 0,
-    kills: 0, deeds: [], battle: null, event: null, jail: 0, alms: 0, slain: {}, trash: 0, loot: 0,
+    kills: 0, deeds: [], battle: null, event: null, jail: 0, alms: 0, slain: {}, trash: 0, loot: 0, soulGot: 0,
   };
   ui.roll = null;
   ui.hag = null;
+  ui.view = null;
   ui.flash = true;
   if (S.town.gen === 1) { ui.arrival = true; dim('わからないことは、市長の館で聞ける。'); return; }
-  say(`水を飲み干して、${S.town.gen}代目として生まれた。`);
+  say(`${j.cost ? `魂を${j.cost}払い、` : ''}${S.town.gen}代目の${j.name}として生まれた。`);
   if (chance(0.3)) dim('……何か、大事なことを忘れた気がする。');
 }
 
 function heal(n) { const h = H(); const v = Math.max(0, Math.min(n, h.maxHp - h.hp)); h.hp += v; return v; }
-function loseMaxHp(n) { const h = H(); h.maxHp = Math.max(10, h.maxHp - n); h.hp = Math.min(h.hp, h.maxHp); }
+function loseMaxHp(n) {
+  const h = H();
+  h.maxHp = Math.max(10, h.maxHp - n); h.hp = Math.min(h.hp, h.maxHp);
+  if (h.peak) h.peak.maxHp = Math.max(10, h.peak.maxHp - n);
+}
 
 // 傷を受ける。死んだら false
 function damage(n, cause) {
@@ -105,25 +110,47 @@ function damage(n, cause) {
   return true;
 }
 
+// ---------- 年をとる
+// 50歳から体が落ちはじめ、80歳で腕力・守り・器用・最大体力が1になる（運は落ちない）。80歳からは、眠ったまま起きないことがある
+const AGE_CURVE = [[50, 1], [57, 0.8], [67, 0.4], [71, 0.2], [76, 0.1], [80, 0]];
+const AGED = ['maxHp', 'str', 'def', 'dex'];
+const AGED_NAME = { maxHp: '体力', str: '腕力', def: '守り', dex: '器用' };
+function ageFactor(age) {
+  if (age <= 50) return 1;
+  for (let i = 1; i < AGE_CURVE.length; i++) {
+    const [a1, f1] = AGE_CURVE[i];
+    if (age <= a1) { const [a0, f0] = AGE_CURVE[i - 1]; return f0 + ((f1 - f0) * (age - a0)) / (a1 - a0); }
+  }
+  return 0;
+}
+// 50歳のときの体（peak）を覚えておき、そこから割合で落とす
+function ageBody(age) {
+  const h = H();
+  if (!h.peak) h.peak = { maxHp: h.maxHp, str: h.str, def: h.def, dex: h.dex };
+  const f = ageFactor(age);
+  for (const k of AGED) {
+    const p = h.peak[k];
+    h[k] = p <= 1 ? p : Math.max(1, Math.round(p * f));
+  }
+  h.hp = Math.min(h.hp, h.maxHp);
+}
 // 日が過ぎる。年をとる。死んだら false
 function passDays(n) {
   const h = H();
   const y0 = Math.floor(h.days / 360);
+  const before = Object.fromEntries(AGED.map((k) => [k, h[k]]));
   h.days += n;
   const y1 = Math.floor(h.days / 360);
   for (let y = y0 + 1; y <= y1; y++) {
     if (!yearPasses(h.startAge + y)) return false;
   }
+  const lost = AGED.filter((k) => h[k] < before[k]).map((k) => `${AGED_NAME[k]}-${before[k] - h[k]}`);
+  if (lost.length) dim(`${ageOf(h)}歳。体が衰えた。（${lost.join('・')}）`);
   return true;
 }
 function yearPasses(age) {
-  const h = H();
-  if (age >= 40 && chance(0.3 + (age - 40) * 0.02)) {
-    const k = pick(['str', 'dex', 'maxHp']);
-    if (k === 'maxHp') loseMaxHp(4); else h[k] = Math.max(1, h[k] - 1);
-    dim(`${age}歳。${{ str: '腕が細くなった', dex: '指先が思うように動かない', maxHp: '息が続かなくなった' }[k]}。`);
-  }
-  if (age >= 62 && chance((age - 58) * 0.025)) { die(`${age}歳、眠ったまま起きなかった`); return false; }
+  if (age > 50) ageBody(age);
+  if (age >= 80 && chance(0.3)) { die(`${age}歳、眠ったまま起きなかった`); return false; }
   return true;
 }
 
@@ -133,12 +160,13 @@ function gainExp(n) {
   while (h.exp >= expNeed(h) && h.lv < 20) {
     h.exp -= expNeed(h);
     h.lv += 1;
-    const hp = range(5, 10);
-    h.maxHp += hp; h.hp += hp; h.str += 1;
+    const up = { maxHp: range(5, 10), str: 1, def: chance(0.5) ? 1 : 0, dex: chance(0.5) ? 1 : 0 };
+    for (const k of AGED) { h[k] += up[k]; if (h.peak) h.peak[k] += up[k]; }
+    h.hp += up.maxHp;
     const extra = [];
-    if (chance(0.5)) { h.def += 1; extra.push('守り+1'); }
-    if (chance(0.5)) { h.dex += 1; extra.push('器用+1'); }
-    good(`レベルが${h.lv}になった。体力+${hp}・腕力+1${extra.length ? '・' + extra.join('・') : ''}。`);
+    if (up.def) extra.push('守り+1');
+    if (up.dex) extra.push('器用+1');
+    good(`レベル${h.lv}。体力+${up.maxHp}・腕力+1${extra.length ? '・' + extra.join('・') : ''}`);
   }
 }
 
@@ -176,6 +204,8 @@ function toWaterside() {
   ui.end = null;
   ui.hag = null;
   ui.view = null;
+  // 払えない職のままなら、無職に戻す
+  if (!JOBS[ui.job] || S.town.ash < JOBS[ui.job].cost) ui.job = 'mushoku';
   const f = frags();
   if (S.town.gen >= 3 && !f.includes(7)) { ui.hag = HAG_SLIP[7]; remember(7); }
   else if (f.length >= 8 && !f.includes(11)) { ui.hag = HAG_SLIP[11]; remember(11); }
@@ -190,28 +220,38 @@ function epitaphLine(h) {
   if (h.deeds.length) opts.push(`${h.deeds.join('と')}の主を倒した者として、少しだけ大きな石が置かれた。`);
   return pick(opts);
 }
-// 持ち帰る魂：レベル×3＋倒した数＋生きた日数÷90＋主を倒した数×8（最低2）。施し1回ごとに1割減る
+// ---------- 魂
+// 魂が戻るのは、主を討ったとき（その場で）と、レベル10を過ぎて灯守になったときだけ。死んでも戻らない。
+// 館の甘い実（施し）を1回もらうごとに、この生で戻る魂が1割減る
 const almsKeep = (h) => Math.max(0, 1 - 0.1 * (h.alms || 0));
-const soulOf = (h) => Math.round(Math.max(2, h.lv * 3 + h.kills + Math.floor(h.days / 90) + h.deeds.length * 8) * almsKeep(h));
+const retireSoul = (h) => Math.max(0, Math.floor((h.lv - 8) / 2));
+function gainSoul(base) {
+  const h = H();
+  const n = Math.max(0, Math.round(base * almsKeep(h)));
+  S.town.ash += n;
+  h.soulGot = (h.soulGot || 0) + n;
+  if (n) good(`魂が${n}戻った。（魂 ${S.town.ash}）`);
+  else dim('……魂は、何も覚えていなかった。甘い実のせいだ。');
+  return n;
+}
 function die(cause) {
   const h = H();
-  const ash = soulOf(h);
-  S.town.ash += ash;
+  const ash = h.soulGot || 0;
   S.town.deaths += 1;
   const grave = { gen: h.gen, job: h.job, age: ageOf(h), lv: h.lv, cause, ash, weapon: h.weapon, dug: false, line: epitaphLine(h) };
   S.town.graves.unshift(grave);
   if (S.town.graves.length > 80) S.town.graves.length = 80;
-  ui.end = { type: 'death', grave, ash, alms: h.alms || 0 };
+  // fresh：まず「死んだ」とだけ見せて、押すと墓へ
+  ui.end = { type: 'death', grave, ash, fresh: true };
   S.hero = null;
 }
 function feast() {
   const h = H();
-  const soul = Math.max(1, Math.round(soulOf(h) / 4));
-  S.town.ash += soul;
-  const grave = { gen: h.gen, job: h.job, age: ageOf(h), lv: h.lv, cause: '鎖の竜を倒し、王の宴に招かれて、戻らなかった', ash: soul, weapon: h.weapon, dug: false, line: '街の人は言った。「また、平和が守られた」' };
+  const ash = h.soulGot || 0;
+  const grave = { gen: h.gen, job: h.job, age: ageOf(h), lv: h.lv, cause: '鎖の竜を倒し、王の宴に招かれて、戻らなかった', ash, weapon: h.weapon, dug: false, line: '街の人は言った。「また、平和が守られた」' };
   S.town.graves.unshift(grave);
   if (S.town.graves.length > 80) S.town.graves.length = 80;
-  ui.end = { type: 'clear', gen: h.gen, ash: soul };
+  ui.end = { type: 'clear', gen: h.gen, ash };
   remember(12, '宴の席で、呑まれる前に、魂がひとつだけ覚えた。');
   S.hero = null;
 }
@@ -219,14 +259,21 @@ function retire() {
   const h = H();
   const light = retireLight(h);
   S.town.light += light;
-  const soul = Math.round(h.lv * almsKeep(h));
-  S.town.ash += soul;
+  const soul = retireSoul(h) ? gainSoul(retireSoul(h)) : 0;
   S.town.keepers.unshift({ gen: h.gen, job: h.job, age: ageOf(h), lv: h.lv, light });
   ui.end = { type: 'retire', gen: h.gen, light, ash: soul };
   S.hero = null;
 }
 
 // ---------- 戦い
+// 一回押すと、こちらと相手が一度ずつ動く。斬る・掠め取るは、どちらが先かが毎回変わる（器用が高いほど先に動きやすい）。
+// 構える・薬・祈る・死んだふり・逃げるは、いつも先。主からは逃げられない。
+// b.used[技] は、この戦いで使った回数。b.won は倒したあと（「旅を続ける」を押すまで）
+const firstChance = (h) => Math.min(0.85, 0.3 + h.dex * 0.025 + (h.job === 'touzoku' ? 0.1 : 0));
+const critChance = (h) => h.luck / 100 + (h.job === 'kenki' ? 0.15 : 0);
+const enemyHit = (h) => Math.max(0.7, 0.92 - h.dex * 0.008);
+const usesLeft = (b, sk) => sk.uses - (+b.used[sk.id] || 0);
+const QUICK = ['guard', 'item', 'pray', 'deadplay', 'flee'];
 function startBattle(id, boss) {
   const e = ENEMIES[id];
   H().battle = { id, hp: e.hp, turn: 0, boss: !!boss, used: {}, phase: null };
@@ -234,79 +281,104 @@ function startBattle(id, boss) {
   if (e.intro) dim(e.intro);
 }
 function battleAct(kind, item) {
-  const h = H(), b = h.battle, e = ENEMIES[b.id];
-  let take = 1;
-  if (kind === 'attack' || kind === 'sutemi' || kind === 'iai') {
-    let mul = kind === 'sutemi' ? 1.8 : kind === 'iai' ? 3 : 1;
-    if (kind === 'sutemi') take = 1.5;
-    if (kind === 'iai') b.used.iai = true;
-    if (b.phase === 'inhale') mul *= 2;
-    let d = Math.max(1, Math.round(atkOf(h) * (0.8 + Math.random() * 0.4) * mul) - e.def);
-    const lead = kind === 'sutemi' ? '捨て身で斬りかかった。' : kind === 'iai' ? '抜く手も見せずに斬った。' : '';
-    if (chance(h.luck / 100 + (h.job === 'kenki' ? 0.2 : 0))) { d *= 2; good('会心の一撃！'); }
-    b.hp -= d;
-    say(`${lead}${e.name}に${d}の傷。${b.phase === 'inhale' ? '（息を吸う隙を突いた）' : ''}`);
-  } else if (kind === 'guard') {
-    take = 0.4; dim('身を低くして構えた。');
-  } else if (kind === 'item') {
-    h.items[item] -= 1; const v = heal(ITEMS[item].heal); good(`${ITEMS[item].name}を飲んだ。体力が${v}戻った。`);
-  } else if (kind === 'pray') {
-    b.used.pray = true; const v = heal(Math.round(h.maxHp * 0.35)); good(`祈った。体力が${v}戻った。`);
-  } else if (kind === 'steal') {
-    b.used.steal = true;
-    if (chance(0.65)) { const g = Math.floor(e.gold / 2) + range(3, 10); h.gold += g; good(`${g}ゴールドを掠め取った。`); }
-    else dim('手が空を切った。');
-  } else if (kind === 'deadplay') {
-    b.used.deadplay = true;
-    if (!b.boss && chance(0.55)) { dim(`地面に転がって息を止めた。${e.name}は興味を失って去っていった。`); h.battle = null; return; }
-    dim('地面に転がって息を止めた。……見抜かれた。');
-  } else if (kind === 'flee') {
-    const p = (b.boss ? 0.12 : 0.4) + h.dex * 0.02 + (h.job === 'touzoku' ? 0.25 : 0);
-    if (chance(p)) {
-      dim('背中を見せて走った。なんとか逃げ切った。');
-      h.battle = null;
-      if (b.boss) h.depth = Math.max(0, h.depth - 1);
-      return;
-    }
-    dim('回り込まれた。');
-  }
+  const h = H(), b = h.battle;
+  if (!b || b.won) return;
   b.turn += 1;
-  if (b.hp <= 0) { winBattle(); return; }
-  enemyTurn(take);
+  const take = kind === 'guard' ? 0.4 : 1;
+  if (QUICK.includes(kind) || chance(firstChance(h))) {
+    const r = myMove(kind, item);
+    if (r === 'end') return;
+    if (r !== 'skip') enemyMove(take);
+  } else {
+    if (!enemyMove(take)) return;
+    myMove(kind, item);
+  }
 }
-function enemyTurn(take) {
+// こちらの番。戦いが終わったら 'end'、主に一撃をやり過ごさせたら 'skip'
+function myMove(kind, item) {
   const h = H(), b = h.battle, e = ENEMIES[b.id];
-  let atk = e.atk, hits = 1;
+  if (kind !== 'attack' && kind !== 'guard' && kind !== 'item' && kind !== 'flee') b.used[kind] = (+b.used[kind] || 0) + 1;
+  switch (kind) {
+    case 'attack': strike(1, 0.92, '斬りつけた。'); break;
+    case 'sutemi': strike(2, 0.6, '捨て身で斬った。'); break;
+    case 'iai': strike(4, 0.6, '居合。'); break;
+    case 'guard': dim('身を低くして構えた。'); break;
+    case 'item': { h.items[item] -= 1; const v = heal(ITEMS[item].heal); good(`${ITEMS[item].name}。体力+${v}`); break; }
+    case 'pray': { const v = heal(Math.round(h.maxHp * 0.4)); good(`祈った。体力+${v}`); break; }
+    case 'steal':
+      if (chance(0.65)) { const g = Math.floor(e.gold / 2) + range(3, 10); h.gold += g; good(`${g}G掠め取った。`); }
+      else dim('掠め取れなかった。');
+      break;
+    case 'deadplay':
+      if (b.boss) { dim(`死んだふり。${e.name}の一撃が、上を通り過ぎた。`); return 'skip'; }
+      if (chance(0.65)) { dim(`死んだふり。${e.name}は去っていった。`); h.battle = null; return 'end'; }
+      dim('死んだふり。……見抜かれた。');
+      break;
+    case 'flee':
+      if (h.job === 'touzoku' || chance(0.45 + h.dex * 0.02)) { dim('走って逃げた。逃げ切った。'); h.battle = null; return 'end'; }
+      dim('逃げられなかった。');
+      break;
+    default: break;
+  }
+  if (b.hp <= 0) { winBattle(); return 'end'; }
+  return '';
+}
+function strike(mul, hitP, lead) {
+  const h = H(), b = h.battle, e = ENEMIES[b.id];
+  // 竜が息を吸っている間は、隙だらけ
+  if (b.phase === 'inhale') { mul *= 2; hitP = 1; }
+  if (!chance(hitP)) { dim(`${lead}外れた。`); return; }
+  let d = Math.max(1, Math.round(atkOf(h) * (0.8 + Math.random() * 0.4) * mul) - e.def);
+  const crit = chance(critChance(h));
+  if (crit) d *= 2;
+  b.hp -= d;
+  say(`${lead}${crit ? '会心の一撃。' : ''}${e.name}に${d}の傷。`, crit ? 'good' : '');
+}
+// 相手の番。こちらが死んだら false
+function enemyMove(take) {
+  const h = H(), b = h.battle, e = ENEMIES[b.id];
+  let atk = e.atk, hits = 1, lead = `${e.name}の攻撃。`;
   if (e.special === 'fade') {
     atk = Math.max(8, e.atk - Math.floor(b.turn * 0.8));
-    if (b.turn % 4 === 0) dim('司祭の声が、少しかすれてきた。');
+    if (b.turn % 4 === 0) dim('司祭の声が、かすれてきた。');
   }
-  if (e.special === 'double' && chance(0.25)) { hits = 2; hurt('枝が二本、同時に振り下ろされた。'); }
+  if (e.special === 'double' && chance(0.25)) { hits = 2; lead = '枝が二本、振り下ろされた。'; }
   if (e.special === 'inhale') {
-    if (b.phase === 'inhale') { b.phase = null; atk = Math.round(e.atk * 2.5); hurt('火の息が吹きつけた。'); }
-    else if (b.turn % 3 === 2) { b.phase = 'inhale'; hurt(`${e.name}が、大きく息を吸い込んだ。`); return; }
+    if (b.phase === 'inhale') { b.phase = null; atk = Math.round(e.atk * 2.5); lead = '火の息が吹きつけた。'; }
+    else if (b.turn % 3 === 2) { b.phase = 'inhale'; hurt(`${e.name}が、大きく息を吸い込んだ。`); return true; }
   }
   for (let i = 0; i < hits; i++) {
-    const d = Math.max(1, Math.round(atk * (0.8 + Math.random() * 0.4) * take) - Math.floor(defOf(h) / 3));
+    if (!chance(enemyHit(h))) { dim(`${lead}かわした。`); continue; }
+    const crit = chance(0.06);
+    const d = Math.max(1, Math.round(atk * (0.8 + Math.random() * 0.4) * take * (crit ? 1.5 : 1)) - Math.floor(defOf(h) / 3));
     h.hp -= d;
-    hurt(`${e.name}の攻撃。${d}の傷を負った。`);
+    hurt(`${lead}${crit ? '急所に入った。' : ''}${d}の傷。`);
     if (h.hp <= 0) {
       h.hp = 0;
       const a = AREAS[h.area];
       die(`${a ? a.name + 'で' : ''}${e.name}${e.kill}`);
-      return;
+      return false;
     }
   }
+  return true;
 }
 function winBattle() {
   const h = H(), b = h.battle, e = ENEMIES[b.id];
-  h.battle = null;
+  b.won = true;
   h.kills += 1;
-  good(`${e.name}を倒した。`);
-  if (e.gold) { const g = range(Math.ceil(e.gold / 2), e.gold); h.gold += g; say(`${g}ゴールドを拾った。`); }
+  const g = e.gold ? range(Math.ceil(e.gold / 2), e.gold) : 0;
+  h.gold += g;
+  good(`${e.name}を倒した。経験${e.exp}${g ? `・${g}G` : ''}`);
   gainExp(e.exp);
-  if (b.id === 'stray') remember(6, '竜が地に落ちた。……ちぎれた鎖の下で、傷がもう塞がりはじめている。慌てて離れた。');
+  if (e.soul) gainSoul(e.soul);
+  if (b.id === 'stray') remember(6, '竜が地に落ちた。ちぎれた鎖の下で、傷がもう塞がりはじめている。');
   if (b.boss) bossDown();
+}
+// 「旅を続ける」：倒したあとの画面を閉じる。山の主のときは、王の宴へ
+function leaveBattle() {
+  const h = H(), b = h.battle;
+  h.battle = null;
+  if (b && b.boss && h.area === 'mountain') feast();
 }
 function bossDown() {
   const h = H(), a = AREAS[h.area];
@@ -314,33 +386,42 @@ function bossDown() {
   S.town.cleared[h.area] = true;
   (h.slain || (h.slain = {}))[h.area] = true;
   if (!h.deeds.includes(a.name)) h.deeds.push(a.name);
-  if (h.area === 'mountain') { feast(); return; }
-  if (first) good(`${a.name}の主を、初めて倒した。……それでも、誰もお前を勇者とは呼ばなかった。その言葉を、誰も知らなかった。`);
-  else dim('この主を倒すのは、初めてではない気がする。……前の生で、だろうか。');
-  if (h.area === 'forest') remember(3, '吊られ樹が倒れると、枝の縄が一本ずつほどけて落ちた。縄の一本が、何かを囁いた。');
-  if (h.area === 'chapel') remember(8, '声が途切れた。最後に、別の声がした。ずっと昔の、祈りの声だった。');
+  if (h.area === 'mountain') return;
+  if (first) dim('誰もお前を勇者とは呼ばなかった。その言葉を、誰も知らなかった。');
+  else dim('この主を倒すのは、初めてではない気がする。');
+  if (h.area === 'forest') remember(3, '枝の縄が一本ずつほどけて落ちた。縄の一本が、何かを囁いた。');
+  if (h.area === 'chapel') remember(8, '声が途切れた。最後に、ずっと昔の祈りの声がした。');
 }
 
 // ---------- 街の外
 const backDays = (h) => Math.ceil(h.depth / 2) + 1;
+// 進んだ先の一言（浅い・中ほど・深いで変わる）
+function areaLine(h) {
+  const a = AREAS[h.area], band = Math.min(2, Math.floor((h.depth / a.depth) * 3));
+  return pick(AREA_LINES[h.area][band]);
+}
 function stepForward() {
   const h = H(), a = AREAS[h.area];
   if (!passDays(1)) return;
   h.depth += 1;
+  h.scene = areaLine(h);
   if (h.depth >= a.depth) {
-    if (h.slain && h.slain[h.area]) { dim(`${a.name}の最奥に着いた。主は、もういない。この生のうちは。`); return; }
-    say(`${a.name}の最奥に着いた。`); startBattle(a.boss, true); return;
+    if (h.slain && h.slain[h.area]) { dim('主は、もういない。この生のうちは。'); return; }
+    startBattle(a.boss, true); return;
   }
   // 竜はどこにでもいる。運が悪ければ、空から来る
   if (chance(0.03)) {
-    if (a.lvl === 1) dim('頭上を、大きな影が横切った。……竜だ。こちらには気づかなかった。今日は。');
-    else { hurt('頭上を、大きな影が横切った。'); startBattle('stray'); return; }
+    if (a.lvl === 1) dim('頭上を、大きな影が横切った。……竜だ。こちらには気づかなかった。');
+    else { startBattle('stray'); return; }
   }
   const r = Math.random();
-  if (r < 0.5) { startBattle(pick(a.enemies)); return; }
-  if (r < 0.6) { trap(); return; }
-  const ev = pickWeighted(EVENTS.filter((e) => (e.area === h.area || e.area === 'any') && !(e.frag && frags().includes(e.frag))));
-  h.event = ev.id;
+  if (r < 0.46) { startBattle(pick(a.enemies)); return; }
+  if (r < 0.55) { trap(); return; }
+  if (r < 0.85) {
+    const ev = pickWeighted(EVENTS.filter((e) => (e.area === h.area || e.area === 'any') && !(e.frag && frags().includes(e.frag))));
+    h.event = ev.id;
+  }
+  // 残りは、何も起きない
 }
 function trap() {
   const h = H(), a = AREAS[h.area];
@@ -351,7 +432,7 @@ function trap() {
 function goHome() {
   const h = H(), n = backDays(h);
   if (!passDays(n)) return;
-  h.where = 'town'; h.sub = null; h.area = null; h.depth = 0;
+  h.where = 'town'; h.sub = null; h.area = null; h.depth = 0; h.scene = null;
   say(`${n}日かけて街へ戻った。`);
 }
 
@@ -491,32 +572,24 @@ function scavenge() {
   if (S.hero === h && h.trash % 15 === 0) { good('近所の子どもたちが集まってきて、漁り方を真似しはじめた。教えているうちに、自分でも何かがわかった。'); gainExp(15); }
 }
 // 情報屋：金を払うと、主のことと職のことを教えてくれる
+// id は森・神殿・山（主）か、はぐれ竜
 function bossInfo(id) {
-  const h = H(), a = AREAS[id], e = ENEMIES[a.boss];
-  const hit = (atk) => [Math.max(1, Math.round(atk * 0.8) - Math.floor(defOf(h) / 3)), Math.max(1, Math.round(atk * 1.2) - Math.floor(defOf(h) / 3))];
-  const [lo, hi] = hit(e.atk);
-  const habit = { double: 'ときどき枝を二本いっぺんに振り下ろす。', fade: '声しかないから、長く粘れば声が弱っていく。', inhale: '息を吸い込んだら、次の火は重い。吸っている間は隙だらけだ。' }[e.special] || '';
+  const h = H(), a = AREAS[id], e = ENEMIES[a ? a.boss : id];
+  const cut = Math.floor(defOf(h) / 3);
+  const lo = Math.max(1, Math.round(e.atk * 0.8) - cut), hi = Math.max(1, Math.round(e.atk * 1.2) - cut);
+  const habit = { double: '枝を二本いっぺんに振ることがある。', fade: '粘れば、声が弱っていく。', inhale: '息を吸ったら、次の火は重い。吸う間は隙だらけだ。' }[e.special] || 'どこの空にもいる。';
   const per = Math.max(1, atkOf(h) - e.def);
-  const turns = Math.ceil(e.hp / per);
-  const odds = turns * (lo + hi) / 2 < h.hp ? '今のあんたなら、なんとかなるかもしれない。' : turns * (lo + hi) / 2 < h.hp * 2 ? '薬をたっぷり持っていけば、あるいは。' : '今のあんたじゃ、まず無理だ。';
+  const need = Math.ceil(e.hp / per) * ((lo + hi) / 2);
+  const odds = need < h.hp ? 'なんとかなるかもしれない。' : need < h.hp * 2 ? '薬しだいだ。' : 'まず無理だ。';
   const lines = [
-    `「${a.name}の主は、${e.name}。体力は${e.hp}。${habit}」`,
-    `「今のあんたなら、ひと太刀で${lo}〜${hi}の傷を負う。${odds}」`,
+    `「${a ? a.name + 'の主は' : ''}${e.name}。体力${e.hp}。${habit}」`,
+    `「あんたなら、一撃で${lo}〜${hi}の傷。${odds}」`,
+    a ? `「主からは逃げられない。倒せば、魂が${e.soul}戻る${id === 'mountain' ? '。それから、王の宴だ' : ''}」` : `「逃げられるうちに逃げな。倒せば、魂が${e.soul}戻る」`,
   ];
-  if (id === 'mountain') lines.push('「倒せば、王の宴に招かれるそうだ。うらやましいね。……招かれたやつが、帰ってきた話は聞かないが」');
-  else lines.push('「倒せば、魂がだいぶ太る。……生まれ変われば、主はまた最奥にいるがね」');
-  if (h.slain && h.slain[id]) lines.push({ t: 'この生では、もう倒した。最奥には、もういない。', c: 'dim' });
+  if (a && h.slain && h.slain[id]) lines.push({ t: 'この生では、もう倒した。', c: 'dim' });
   return lines;
 }
-function jobInfo() {
-  const lines = ['「職ってのは、魂が覚えている技さ。選べるのは、生まれる前の水辺だけだ。……なんで知ってるかは、聞くな」'];
-  for (const id of JOB_ORDER) {
-    const j = JOBS[id];
-    lines.push({ t: `${j.name}（魂${j.cost}${S.town.jobs.includes(id) ? '・開いた' : ''}）　${j.desc}`, c: 'stat' });
-  }
-  return lines;
-}
-const INFO_PRICE = { forest: 5, chapel: 10, mountain: 20, jobs: 5 };
+const INFO_PRICE = { forest: 5, chapel: 10, mountain: 20, stray: 10 };
 function buyInfo(key) {
   const h = H();
   h.gold -= INFO_PRICE[key];
@@ -545,13 +618,15 @@ function tryEscape() {
   h.jail += 1;
   damage(range(8, 18), 'やすらぎの家から抜け出そうとして、番人に優しく殴られた');
 }
+// 場所の一言：その場所に来たときに一つ選び、いる間は変えない
+function placeLine(key, list) {
+  if (ui.lineKey !== key || !ui.line) { ui.lineKey = key; ui.line = pick(list); }
+  return ui.line;
+}
 function townDesc() {
   const l = S.town.light;
-  if (S.town.cleared.mountain && chance(0.3)) return '今日も晴れ。山の竜が一度倒されたことを、もう誰も覚えていない。';
-  if (l >= 60) return '晴れた通りに、灯がともっている。人々はよく笑い、ときどき、ふと黙り込む。';
-  if (l >= 30) return '晴れた通り。子どもたちが竜退治ごっこをしている。竜の役はいるが、退治する役の呼び名がない。';
-  if (l >= 10) return '今日も晴れ。通りの灯が、少しだけ増えた。';
-  return '今日も晴れ。通りの誰もが笑っていて、誰も何も問わない。';
+  const list = l >= 40 ? TOWN_LINES.high : l >= 15 ? TOWN_LINES.mid : TOWN_LINES.low;
+  return placeLine('town', S.town.cleared.mountain ? [...list, TOWN_CLEARED] : list);
 }
 // 今いちばん効く薬（足りない体力を埋められる中で一番安いもの。なければ一番強いもの）
 function bestPotion(h) {
@@ -573,7 +648,6 @@ function nextGear(list, cur, key) {
 // slot：ボタンの置き場所。L1〜L4 が左、R1〜R4 が右（上から）。決めないと、左上から順に詰める。戻るは右下、決めるは右上
 function C(label, act, sub, disabled, cls, slot) { return { label, act, sub: sub || '', disabled: !!disabled, cls: cls || '', slot: slot || '' }; }
 function back(to, label) { return C(label || '通りへ戻る', () => { H().sub = to; }, '', false, 'back'); }
-const hpLine = () => null;
 
 function buildView() {
   if (ui.end) return endView();
@@ -588,35 +662,47 @@ function buildView() {
   return townView();
 }
 
+// 水辺：職を選び（魂を払う）、くじで体を決めて、生まれる
+function pickJob(id) {
+  ui.job = id;
+  ui.roll = rollBody(id);
+}
 function createView() {
   if (ui.view === 'frags') return fragsView();
-  if (!ui.roll) ui.roll = rollBody();
-  if (!S.town.jobs.includes(ui.job)) ui.job = 'mushoku';
-  if (!ui.hag) ui.hag = S.town.gen === 0 ? HAG_LINES[0] : pick(HAG_LINES);
-  const r = ui.roll, j = JOBS[ui.job], b = j.bonus;
-  const show = (label, base, bonus) => `${label} ${base + (bonus || 0)}${bonus ? `（${bonus > 0 ? '+' : ''}${bonus}）` : ''}`;
+  if (ui.view === 'jobs') return jobsView();
+  if (!JOBS[ui.job]) ui.job = 'mushoku';
+  if (!ui.roll || ui.roll.job !== ui.job) ui.roll = rollBody(ui.job);
+  if (!ui.hag) ui.hag = S.town.gen === 0 ? HAG_FIRST : pick(HAG_LINES);
+  const r = ui.roll, j = JOBS[ui.job];
   const text = [
     `婆${ui.hag}`,
-    { t: [show('体力', r.maxHp, b.maxHp), show('腕力', r.str, b.str), show('守り', r.def, b.def)].join('　'), c: 'stat' },
-    { t: [show('器用', r.dex, b.dex), show('運', r.luck, b.luck), `年齢 ${r.age}`, `所持金 ${r.gold}G`].join('　'), c: 'stat' },
-    { t: `職：${j.name}　${j.desc}`, c: 'dim' },
-    { t: `魂 ${S.town.ash}${frags().length ? `　かけら ${frags().length}／${FRAGS.length}` : ''}`, c: 'good' },
+    { t: `体力 ${r.maxHp}　腕力 ${r.str}　守り ${r.def}　器用 ${r.dex}　運 ${r.luck}`, c: 'stat' },
+    { t: `年齢 ${r.age}　所持金 ${r.gold}G　職 ${j.name}${j.cost ? `（魂${j.cost}）` : ''}`, c: 'stat' },
   ];
-  if (S.town.gen === 0) text.push({ t: '死ぬと魂が貯まる。魂を使えば、魂が覚えている職を開ける。', c: 'dim' });
-  const ch = [C('くじを引き直す', () => { ui.roll = rollBody(); }, '何度でも', false, '', 'L1')];
-  const own = JOB_ORDER.filter((id) => S.town.jobs.includes(id));
-  if (own.length > 1) {
-    const next = own[(own.indexOf(ui.job) + 1) % own.length];
-    ch.push(C('職を選ぶ', () => { ui.job = next; }, `今：${j.name} → 次：${JOBS[next].name}`, false, '', 'L2'));
-  }
-  const lockedId = JOB_ORDER.find((k) => !S.town.jobs.includes(k));
-  if (lockedId) {
-    const lj = JOBS[lockedId];
-    ch.push(C(`職を開く：${lj.name}`, () => { S.town.ash -= lj.cost; S.town.jobs.push(lockedId); ui.job = lockedId; good(`魂が、${lj.name}だった生を思い出した。`); }, `魂 ${lj.cost}`, S.town.ash < lj.cost, '', 'L3'));
-  }
-  if (frags().length) ch.push(C('覚えていること', () => { ui.view = 'frags'; }, `本当の話のかけら ${frags().length}／${FRAGS.length}`, false, '', 'L4'));
-  ch.push(C('水を飲んで生まれる', birth, `${S.town.gen + 1}代目として`, false, 'main', 'R1'));
-  return { place: '水辺', text, choices: ch };
+  const ch = [
+    C('くじを引き直す', () => { ui.roll = rollBody(ui.job); }, '', false, '', 'L1'),
+    C('職を選ぶ', () => { ui.view = 'jobs'; }, '', false, '', 'L2'),
+  ];
+  if (frags().length) ch.push(C('覚えていること', () => { ui.view = 'frags'; }, `${frags().length}／${FRAGS.length}`, false, '', 'L4'));
+  ch.push(C('水を飲んで生まれる', birth, j.cost ? `魂-${j.cost}` : '', S.town.ash < j.cost, 'main', 'R1'));
+  return { place: `水辺　魂 ${S.town.ash}`, text, choices: ch };
+}
+// 職の一覧：押すと選ぶ。選んだ職の中身を本文に出す
+function jobsView() {
+  const j = JOBS[ui.job], sk = j.skill;
+  const text = [
+    { t: `${j.name}${j.cost ? `　魂${j.cost}` : ''}`, c: 'good' },
+    j.desc,
+  ];
+  if (sk) text.push({ t: `技：${sk.name}（${sk.uses}）　${SKILL_DESC[sk.id]}`, c: 'dim' });
+  if (S.town.ash < j.cost) text.push({ t: `魂が${j.cost - S.town.ash}足りない。`, c: 'hurt' });
+  // 払えない職も、押せば中身を読める（生まれるボタンだけが押せない）
+  const ch = JOB_ORDER.map((id) => {
+    const x = JOBS[id];
+    return C(x.name, () => pickJob(id), x.cost ? `魂${x.cost}` : '', false, id === ui.job ? 'on' : S.town.ash < x.cost ? 'poor' : '');
+  });
+  ch.push(C('水辺へ戻る', () => { ui.view = null; }, '', false, 'back'));
+  return { place: `水辺・職　魂 ${S.town.ash}`, text, choices: ch };
 }
 // 魂が覚えている本当の話（拾ったかけらを、話の順に並べる）
 function fragsView() {
@@ -631,15 +717,17 @@ function fragsView() {
 function endView() {
   const e = ui.end;
   if (e.type === 'death') {
+    if (e.fresh) {
+      return { place: '', text: [{ t: '……死んだ。', c: 'enemy' }], choices: [C('終わった', () => { e.fresh = false; }, '', false, 'main')] };
+    }
     const g = e.grave;
     return {
       place: '墓地',
       text: [
-        { t: `${g.gen}代目　${JOBS[g.job].name}`, c: 'stone' },
-        { t: `享年${g.age}　レベル${g.lv}`, c: 'stone' },
+        { t: `${g.gen}代目　${JOBS[g.job].name}　享年${g.age}　Lv${g.lv}`, c: 'stone' },
         { t: `${g.cause}。`, c: 'stone' },
         { t: g.line, c: 'stone' },
-        { t: `魂 ${e.ash} が水辺へ戻った。（魂：${S.town.ash}）${e.alms ? `　施しで${Math.min(100, e.alms * 10)}%薄れた` : ''}`, c: 'dim' },
+        { t: `この生で戻った魂 ${e.ash}　（魂 ${S.town.ash}）`, c: 'dim' },
       ],
       choices: [C('水辺へ', toWaterside, '', false, 'main')],
     };
@@ -649,8 +737,8 @@ function endView() {
       place: '灯の塔',
       text: [
         `${e.gen}代目は、灯守になった。`,
-        '塔の上から、自分が歩いた通りが見える。思っていたより、狭い世界だった。',
-        { t: `街の灯 +${e.light}（街の灯：${S.town.light}）　魂 +${e.ash}`, c: 'good' },
+        '塔の上から見る通りは、思っていたより狭かった。',
+        { t: `街の灯 +${e.light}（${S.town.light}）${e.ash ? `　魂 +${e.ash}` : ''}`, c: 'good' },
       ],
       choices: [C('水辺へ', toWaterside, '', false, 'main')],
     };
@@ -659,13 +747,10 @@ function endView() {
   return {
     place: '王の宴',
     text: [
-      '鎖の竜が、山の頂で動かなくなった。',
-      '街へ戻ると、市長がにこにこと出迎えた。「王が、あなたを宴にお招きです」',
-      '宴の席は温かく、甘く、満ち足りていた。もう何も心配しなくてよかった。',
-      `${e.gen}代目は、それきり戻らなかった。`,
+      '街へ戻ると、市長が出迎えた。「王が、あなたを宴にお招きです」',
+      `宴は温かく、甘かった。${e.gen}代目は、それきり戻らなかった。`,
       '街の人は言った。「また、平和が守られた」',
-      { t: '翌朝、山の上で、また鎖が鳴った。竜は死なない。', c: 'dim' },
-      { t: `呑まれた魂は、ほとんど水辺へ戻らなかった。……それでも、少しだけ戻ってきた。（魂 +${e.ash}）`, c: 'dim' },
+      { t: '翌朝、山の上で、また鎖が鳴った。', c: 'dim' },
     ],
     choices: [C('水辺へ', toWaterside, '', false, 'main')],
   };
@@ -692,20 +777,20 @@ function townView() {
   return {
     place: '街',
     text: ui.arrival ? ARRIVAL : [townDesc()],
-    choices: PLACES.map(([id, name, sub]) => C(name, () => { H().sub = id; }, sub)),
+    choices: PLACES.map(([id, name]) => C(name, () => { H().sub = id; })),
   };
 }
 
 function tavernView() {
-  const h = H();
+  const h = H(), room = h.gold >= 8;
   return {
     place: '酒場',
-    text: ['明るい酒場。客たちは昼から上機嫌で、誰も明日のことを考えていない。'],
+    text: [placeLine('tavern', TAVERN_LINES)],
     choices: [
-      C('眠る', sleep, h.gold >= 8 ? '8G・全快' : '馬小屋・少し回復'),
-      C('一杯やって噂を聞く', drinkAndListen, '3G・1日・少し回復', h.gold < 3),
-      C('賽で賭ける', () => diceBet(10), '10G・大きい目が勝ち', h.gold < 10),
-      C('眠り杯をあおる', drinkPoison, `六つに一つが濃い水・${cupReward()}G`, false, 'danger'),
+      C(room ? '二階で眠る' : '馬小屋で眠る', sleep, room ? '8G' : ''),
+      C('一杯やる', drinkAndListen, '3G', h.gold < 3),
+      C('賽で賭ける', () => diceBet(10), '10G', h.gold < 10),
+      C('眠り杯をあおる', drinkPoison, `${cupReward()}G`, false, 'danger'),
       back(null),
     ],
   };
@@ -714,11 +799,11 @@ function workView() {
   const h = H(), age = ageOf(h);
   return {
     place: '仕事斡旋所',
-    text: ['窓口の男は、にこにこと帳面をめくった。「お仕事ですね。王のおかげで、仕事はいくらでもありますよ」'],
+    text: [placeLine('work', WORK_LINES)],
     choices: [
       ...WORKS.map((w) => {
         const tooOld = !!(w.maxAge && age > w.maxAge);
-        return C(w.name, () => doWork(w), tooOld ? '年齢で断られる' : `${w.span}・${wage(w.base)}G${w.note ? '・' + w.note : ''}`, tooOld);
+        return C(w.name, () => doWork(w), tooOld ? `〜${w.maxAge}歳` : `${w.span}・${wage(w.base)}G`, tooOld, w.note ? 'danger' : '');
       }),
       back(null),
     ],
@@ -729,60 +814,56 @@ function shopView() {
   const nw = nextGear(WEAPONS, h.weapon, 'atk');
   if (nw) {
     const [k, w] = nw;
-    ch.push(C(`${w.name}（攻+${w.atk}）を買う`, () => { h.gold -= w.price; h.weapon = k; good(`${w.name}を買った。前の得物は店主が引き取った。ただで。`); }, `${w.price}G`, h.gold < w.price));
-  } else ch.push(C('得物', () => {}, '今より強い品はない', true));
+    ch.push(C(`${w.name}を買う`, () => { h.gold -= w.price; h.weapon = k; good(`${w.name}を買った。前の得物は店主が引き取った。ただで。`); }, `攻+${w.atk}・${w.price}G`, h.gold < w.price));
+  } else ch.push(C('得物', () => {}, '', true));
   const na = nextGear(ARMORS, h.armor, 'def');
   if (na) {
     const [k, a] = na;
-    ch.push(C(`${a.name}（守+${a.def}）を買う`, () => { h.gold -= a.price; h.armor = k; good(`${a.name}を買った。古いほうは店主が引き取った。ただで。`); }, `${a.price}G`, h.gold < a.price));
-  } else ch.push(C('防具', () => {}, '今より強い品はない', true));
+    ch.push(C(`${a.name}を買う`, () => { h.gold -= a.price; h.armor = k; good(`${a.name}を買った。古いほうは店主が引き取った。ただで。`); }, `守+${a.def}・${a.price}G`, h.gold < a.price));
+  } else ch.push(C('防具', () => {}, '', true));
   const mk = t >= 2 ? 'goodmed' : 'medicine', m = ITEMS[mk];
-  ch.push(C(`${m.name}を買う`, () => { h.gold -= m.price; h.items[mk] += 1; good(`${m.name}を買った。`); }, `${m.price}G・体力${m.heal}回復`, h.gold < m.price));
+  ch.push(C(`${m.name}を買う`, () => { h.gold -= m.price; h.items[mk] += 1; good(`${m.name}を買った。`); }, `体力${m.heal}・${m.price}G`, h.gold < m.price));
   ch.push(back(null));
-  const text = [
-    '店主は暇そうに剣を磨いている。「平和な世の中で武具を買うのは、冒険者さんくらいですよ。灯が増えれば、いい品も入るんですがね」',
-  ];
-  if (t < 3) text.push({ t: `街の灯が${t === 1 ? 15 : 40}になると、品揃えが増える。`, c: 'dim' });
+  const text = [placeLine('shop', SHOP_LINES)];
+  if (t < 3) text.push({ t: `街の灯が${t === 1 ? 15 : 40}になると、品が増える。`, c: 'dim' });
   return { place: '武具屋', text, choices: ch };
 }
 function alleyView() {
   const h = H(), old = ageOf(h) > TRASH_MAX_AGE;
   return {
     place: '裏路地',
-    text: ['路地まで明るい。誰も鍵をかけない。誰も疑わない。……ただ、王の番人だけは、よく見ている。'],
+    text: [placeLine('alley', ALLEY_LINES)],
     choices: [
-      C('ゴミを漁る', scavenge, old ? 'もう腰が曲がらない' : '一月かかる・何が出るかは運しだい', old),
-      C('盗みに入る', enterHouse, '夜に1日・見つかれば、やすらぎの家', false, 'danger'),
-      C('情報屋', () => { h.sub = 'info'; ui.info = null; }, '金を払って、主と職のことを聞く'),
+      C('ゴミを漁る', scavenge, old ? `〜${TRASH_MAX_AGE}歳` : '1か月', old),
+      C('盗みに入る', enterHouse, '', false, 'danger'),
+      C('情報屋', () => { h.sub = 'info'; ui.info = null; }),
       back(null),
     ],
   };
 }
 function houseView() {
-  const h = H(), done = (h.loot || 0) >= LOOT_MAX;
+  const h = H(), n = h.loot || 0, done = n >= LOOT_MAX;
   return {
     place: '眠っている家',
-    text: ['暗い部屋。奥から、穏やかな寝息が聞こえる。', { t: '見つかるまで、何度でも探せる。見つかれば、やすらぎの家へ。', c: 'dim' }],
+    text: ['暗い部屋。奥から、穏やかな寝息が聞こえる。', { t: '見つかれば、やすらぎの家へ。', c: 'dim' }],
     choices: [
-      C('物色する', rummage, done ? '探し尽くした' : '運が良いほど見つかりにくい', done, 'danger', 'R1'),
+      C('物色する', rummage, `${n}／${LOOT_MAX}`, done, 'danger', 'R1'),
       back('alley', '外へ出る'),
     ],
   };
 }
 function infoView() {
   const h = H();
-  const text = ui.info ? [] : ['路地の奥の樽に、男が座っている。「知りたいことがあるなら、先に金を置きな。……この街で物を知りたがるのは、あんたくらいだ」'];
-  if (ui.info === 'jobs') text.push(...jobInfo());
-  else if (ui.info) text.push(...bossInfo(ui.info));
-  const ask = (key, label) => C(label, () => buyInfo(key), `${INFO_PRICE[key]}G`, h.gold < INFO_PRICE[key]);
+  const text = ui.info ? bossInfo(ui.info) : ['樽の上の男「知りたいなら、先に金を置きな」'];
+  const ask = (key, label) => C(label, () => buyInfo(key), `${INFO_PRICE[key]}G`, h.gold < INFO_PRICE[key], ui.info === key ? 'on' : '');
   return {
     place: '情報屋',
     text,
     choices: [
-      ask('forest', '森の主のこと'),
-      ask('chapel', '神殿の主のこと'),
-      ask('mountain', '山の主のこと'),
-      ask('jobs', '職のこと'),
+      ask('forest', '森の主'),
+      ask('chapel', '神殿の主'),
+      ask('mountain', '山の主'),
+      ask('stray', 'はぐれ竜'),
       back('alley', '路地へ戻る'),
     ],
   };
@@ -792,13 +873,10 @@ function graveView() {
   const can = h.lv >= 5;
   return {
     place: '墓地',
-    text: [
-      '前の生たちの墓が、番号だけを刻まれて並んでいる。花はいつも新しい。奥には灯の塔。',
-      `墓守「墓は ${S.town.graves.length}。灯守は ${S.town.keepers.length}。……誰の墓かなんて、気にしなくていいんですよ」`,
-    ],
+    text: [placeLine('grave', GRAVE_LINES), { t: `墓 ${S.town.graves.length}　灯守 ${S.town.keepers.length}`, c: 'dim' }],
     choices: [
       C('墓碑を読む', readGraves),
-      C('灯守になる', () => { h.sub = 'retire'; }, can ? `引退・街の灯 +${retireLight(h)}` : 'レベル5から', !can),
+      C('灯守になる', () => { h.sub = 'retire'; }, can ? `灯+${retireLight(h)}` : 'Lv5〜', !can),
       back(null),
     ],
   };
@@ -810,7 +888,7 @@ function readGraves() {
   else if (n >= 10 && !frags().includes(9)) remember(9, '墓碑には番号しかない。……一つだけ、番号の下に削られた跡がある。前は、名前が彫ってあったのだ。');
 }
 function gravesView() {
-  const list = S.town.graves.slice(0, 6);
+  const list = S.town.graves.slice(0, 3);
   const text = list.length ? [] : ['まだ誰も眠っていない。'];
   for (const g of list) {
     text.push({ t: `${g.gen}代目　${JOBS[g.job].name}　享年${g.age}　Lv${g.lv}　${g.cause}。`, c: 'stat' });
@@ -823,8 +901,9 @@ function alms() {
   if (!passDays(1)) return;
   h.alms = (h.alms || 0) + 1;
   h.hp = h.maxHp;
-  good('甘い実をもらった。口に入れると、心配ごとがすっと消えた。体力が全快した。');
+  good('甘い実をもらった。心配ごとがすっと消えた。体力が全快した。');
   dim(h.alms >= 10 ? '……何を覚えておきたかったのか、もう思い出せない。' : '……何を心配していたんだっけ。');
+  if (h.alms === 1) dim(ALMS_NOTE);
 }
 function mayorTalk() {
   const i = (S.town.talk || 0) % MAYOR_TALKS.length;
@@ -833,18 +912,15 @@ function mayorTalk() {
 }
 function mansionView() {
   const h = H(), n = h.alms || 0;
-  const text = [
-    '白い館。門は開け放たれていて、誰でも入れる。市長は今日も、にこにこしている。',
-    '市長「よく来ましたね。王のおかげで、今日も平和です」',
-  ];
-  if (n) text.push({ t: `施しを受けた回数 ${n}（この生で持ち帰れる魂 -${Math.min(100, n * 10)}%）`, c: 'dim' });
+  const text = [placeLine('mansion', MANSION_LINES)];
+  if (n) text.push({ t: `甘い実 ${n}回　戻る魂 -${Math.min(100, n * 10)}%`, c: 'dim' });
   return {
     place: '市長の館',
     text,
     choices: [
-      C('施しを受ける', alms, '全快・持ち帰る魂 -1割'),
-      C('市長に聞く', () => { H().sub = 'ask'; ui.ask = null; }, '死・魂・職・年齢など'),
-      C('市長の話を聞く', mayorTalk, '世界のはじまり'),
+      C('施しを受ける', alms, '魂-1割'),
+      C('市長に聞く', () => { H().sub = 'ask'; ui.ask = null; }),
+      C('市長の話を聞く', mayorTalk),
       back(null),
     ],
   };
@@ -863,9 +939,9 @@ function retireView() {
   return {
     place: '灯の塔',
     text: [
-      '塔の上で、灯守たちが小さな火を守っている。水を最後まで飲まずに、年をとった者たちだ。',
-      '灯守になれば、二度と冒険には出られない。墓にも入らない。',
-      { t: `街の灯 ${S.town.light} → ${S.town.light + retireLight(h)}`, c: 'good' },
+      '塔の上で、灯守たちが小さな火を守っている。',
+      '灯守になれば、もう冒険には出られない。墓にも入らない。',
+      { t: `街の灯 ${S.town.light} → ${S.town.light + retireLight(h)}${retireSoul(h) ? `　魂 +${Math.round(retireSoul(h) * almsKeep(h))}` : ''}`, c: 'good' },
       '本当に、ここで終えるか？',
     ],
     choices: [C('灯守になる', retire, '', false, 'main'), back('grave', 'やめておく')],
@@ -875,68 +951,65 @@ function gateView() {
   const h = H();
   const ch = AREA_ORDER.map((id) => {
     const a = AREAS[id];
-    return C(`${a.name}へ`, () => { h.where = 'out'; h.area = id; h.depth = 0; h.sub = null; say(`門を出て、${a.name}へ向かった。`); },
-      `危険度 ${a.danger}・深さ${a.depth}${h.slain && h.slain[id] ? '・主はもういない' : S.town.cleared[id] ? '・倒したことがある' : ''}`, false, id === 'mountain' ? 'danger' : '');
+    return C(`${a.name}へ`, () => { h.where = 'out'; h.area = id; h.depth = 0; h.sub = null; h.scene = null; say(`門を出て、${a.name}へ向かった。`); },
+      `${a.danger}${h.slain && h.slain[id] ? '・主なし' : ''}`, false, id === 'mountain' ? 'danger' : '');
   });
   ch.push(back(null));
-  return { place: '街の門', text: ['門番が不思議そうに言った。「外は危ないですよ。……どうして出るんです？ 中にいれば、何も困らないのに」'], choices: ch };
+  return { place: '街の門', text: [placeLine('gate', GATE_LINES)], choices: ch };
 }
 function jailView() {
   const h = H();
   return {
     place: 'やすらぎの家',
-    text: ['白い部屋。毎朝、水が一杯運ばれてくる。飲むと、ここにいる理由がどうでもよくなる。', `あと${h.jail}年`],
-    choices: [C('おとなしく過ごす', serve, `${h.jail}年が過ぎる`), C('抜け出す', tryEscape, '器用さが頼り', false, 'danger')],
+    text: ['白い部屋。毎朝、水が一杯運ばれてくる。飲むと、ここにいる理由がどうでもよくなる。', { t: `あと${h.jail}年`, c: 'dim' }],
+    choices: [C('おとなしく過ごす', serve, `${h.jail}年`), C('抜け出す', tryEscape, '', false, 'danger')],
   };
 }
 
 function exploreView() {
   const h = H(), a = AREAS[h.area];
   const text = [];
+  const last = h.depth === a.depth - 1;
+  const gone = h.slain && h.slain[h.area];
   if (h.depth === 0) text.push(a.desc);
-  if (h.depth >= a.depth) text.push('主のいなくなった最奥。風の音しかしない。');
-  else if (h.depth === a.depth - 1 && h.slain && h.slain[h.area]) text.push({ t: 'この先の最奥に、主はもういない。この生のうちは。', c: 'dim' });
-  text.push(hpLine(h));
+  else if (h.depth >= a.depth) text.push('主のいなくなった最奥。風の音しかしない。');
+  else text.push(h.scene || areaLine(h));
+  if (last) text.push(gone ? { t: 'この先の最奥に、主はもういない。', c: 'dim' } : { t: AREA_LAST[h.area], c: 'hurt' });
   const ch = [];
-  if (h.depth < a.depth) {
-    const last = h.depth === a.depth - 1;
-    const gone = last && h.slain && h.slain[h.area];
-    ch.push(C(last ? '最奥へ踏み込む' : '先へ進む', stepForward, gone ? '主はもういない' : last ? '何かがいる' : '1日かかる', false, last && !gone ? 'danger' : '', 'R1'));
-  }
+  if (h.depth < a.depth) ch.push(C(last ? '最奥へ踏み込む' : '先へ進む', stepForward, '', false, last && !gone ? 'danger' : '', 'R1'));
   const pk = bestPotion(h);
-  if (pk && h.hp < h.maxHp) ch.push(C('薬を飲む', () => { h.items[pk] -= 1; const v = heal(ITEMS[pk].heal); good(`${ITEMS[pk].name}を飲んだ。体力が${v}戻った。`); }, `${ITEMS[pk].name}・残り${potionCount(h)}`, false, '', 'L1'));
-  ch.push(C('街へ引き返す', goHome, `${backDays(h)}日かかる`, false, 'back'));
+  if (pk && h.hp < h.maxHp) ch.push(C(`薬(${potionCount(h)})`, () => { h.items[pk] -= 1; const v = heal(ITEMS[pk].heal); good(`${ITEMS[pk].name}。体力+${v}`); }, '', false, '', 'L1'));
+  ch.push(C('街へ引き返す', goHome, `${backDays(h)}日`, false, 'back'));
   return { place: `${a.name}　${h.depth}／${a.depth}`, text, choices: ch };
 }
 function eventView() {
   const h = H(), a = AREAS[h.area], ev = EVENT_BY_ID[h.event];
   if (!ev) { h.event = null; return exploreView(); }
   const ch = ev.choices.map((c, i) => C(c.label, () => { h.event = null; c.run(h, a); }, c.sub || '', c.need ? !c.need(h) : false, c.cls || '', i === 0 ? 'R1' : 'R2'));
-  return { place: `${a.name}　${h.depth}／${a.depth}`, text: [ev.text, hpLine(h)], choices: ch };
+  return { place: `${a.name}　${h.depth}／${a.depth}`, text: [ev.text], choices: ch };
 }
-function hpWord(hp, max) {
-  const r = hp / max;
-  return r > 0.8 ? 'まだ無傷に近い' : r > 0.5 ? '傷を負っている' : r > 0.25 ? 'ふらついている' : '虫の息だ';
-}
+// 戦い：右上に「攻撃する」、その下に技（残りの回数）、左上に薬（数）、右下に逃げる（主のときは出さない）
 function battleView() {
   const h = H(), b = h.battle, e = ENEMIES[b.id], a = AREAS[h.area];
-  const text = [{ t: `${e.name}（${hpWord(b.hp, e.hp)}）`, c: 'enemy' }];
+  const place = `${a.name}　${h.depth}／${a.depth}`;
+  if (b.won) {
+    const label = b.boss && h.area === 'mountain' ? '山を下りる' : '旅を続ける';
+    return { place, text: [{ t: `${e.name}を倒した。`, c: 'enemy' }], choices: [C(label, leaveBattle, '', false, 'main', 'R1')] };
+  }
+  const text = [{ t: e.name, c: 'enemy' }];
   if (b.phase === 'inhale') text.push({ t: '息を吸い込んでいる。次は、来る。', c: 'hurt warn' });
-  text.push(hpLine(h));
   const ch = [C('攻撃する', () => battleAct('attack'), '', false, '', 'R1')];
-  // 構えるのは、竜が息を吸っているときだけ
-  if (b.phase === 'inhale') ch.push(C('構える', () => battleAct('guard'), '次の一撃の傷を減らす', false, '', 'R3'));
-  const pk = bestPotion(h);
-  if (pk) ch.push(C('薬を飲む', () => battleAct('item', pk), `${ITEMS[pk].name}・残り${potionCount(h)}`, false, '', 'L1'));
   const sk = JOBS[h.job].skill;
   if (sk) {
-    let off = sk.id !== 'sutemi' && !!b.used[sk.id];
-    if (sk.id === 'iai' && b.turn > 0) off = true;
-    if (sk.id === 'deadplay' && b.boss) off = true;
-    ch.push(C(`技：${sk.name}`, () => battleAct(sk.id), off ? '今は使えない' : SKILL_DESC[sk.id], off, '', 'R2'));
+    const left = usesLeft(b, sk);
+    ch.push(C(`${sk.name}(${Math.max(0, left)})`, () => battleAct(sk.id), '', left <= 0, '', 'R2'));
   }
-  ch.push(C('逃げる', () => battleAct('flee'), b.boss ? '主からは逃げにくい' : '', false, 'back'));
-  return { place: `${a.name}　${h.depth}／${a.depth}`, text, choices: ch };
+  // 構えるのは、竜が息を吸っているときだけ
+  if (b.phase === 'inhale') ch.push(C('構える', () => battleAct('guard'), '', false, '', 'R3'));
+  const pk = bestPotion(h);
+  if (pk) ch.push(C(`薬(${potionCount(h)})`, () => battleAct('item', pk), '', false, '', 'L1'));
+  if (!b.boss) ch.push(C('逃げる', () => battleAct('flee'), '', false, 'back'));
+  return { place, text, choices: ch };
 }
 
 // ---------- 描く
@@ -987,7 +1060,7 @@ function renderSide() {
       ['水辺', 'who'],
       [`墓 ${t.graves.length}`],
       [`灯守 ${t.keepers.length}`],
-      [`職 ${t.jobs.length} / ${JOB_ORDER.length}`],
+      [`代 ${t.gen}`],
       [`かけら ${(t.frags || []).length} / ${FRAGS.length}`],
     ]);
     lines($('#gearText'), [['街の灯', 'k'], [String(t.light)], ['魂', 'k'], [String(t.ash)]]);
@@ -1117,7 +1190,7 @@ resetBtn.addEventListener('click', () => {
   }
   localStorage.removeItem(SAVE_KEY);
   S = newSave();
-  ui.msgs = []; ui.roll = null; ui.job = 'mushoku'; ui.end = null; ui.hag = null; ui.view = null; ui.info = null; ui.ask = null; ui.arrival = false;
+  ui.msgs = []; ui.roll = null; ui.job = 'mushoku'; ui.end = null; ui.hag = null; ui.view = null; ui.info = null; ui.ask = null; ui.arrival = false; ui.line = null; ui.lineKey = null;
   disarm();
   menu.hidden = true;
   render();

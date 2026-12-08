@@ -114,6 +114,8 @@ body.rot #screen {
 .slot.back .label { color: #b9b3a6; }
 /* 今えらんでいる話 */
 .slot.on { border-color: #6a6357; background: #24211d; }
+/* 魂が足りない職（押せば中身は読める） */
+.slot.poor .label, .slot.poor .sub { opacity: .45; }
 
 /* 真ん中：場面 */
 #scene {

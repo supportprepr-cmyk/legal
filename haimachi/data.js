@@ -8,16 +8,25 @@
 // ---------- 職（生まれる前に、水辺で選ぶ。生まれるたびに、職の魂を払う）
 // dice：くじで出る数の幅 [いちばん低い, いちばん高い]。職ごとに違う。age と gold を書かない職は、ふつうの幅
 // skill.uses：一つの戦いで使える回数
-const JOB_ORDER = ['mushoku', 'yohei', 'touzoku', 'kitoushi', 'hakaarashi', 'kenki'];
+// 2026-12-08 オーナー「職は異世界に生きると群馬ファンタジーを参考に」→ 5つ足して11（両替屋・狩人・盾持ち・詩人・竜の子）
+// 水辺の一覧は2ページ（JOB_PAGE ずつ）
+const JOB_ORDER = ['mushoku', 'ryougae', 'yohei', 'kariudo', 'touzoku', 'kitoushi', 'hakaarashi', 'tatemochi', 'shijin', 'kenki', 'ryunoko'];
+const JOB_PAGE = 6;
 const DICE_AGE = [15, 22];
 const DICE_GOLD = [5, 25];
 const JOBS = {
   mushoku: { name: '無職', cost: 0, dice: { maxHp: [32, 92], str: [4, 14], def: [2, 12], dex: [2, 12], luck: [2, 12] }, desc: '魂は、まだ何も覚えていない。' },
+  ryougae: { name: '両替屋', cost: 1, dice: { maxHp: [32, 90], str: [4, 13], def: [2, 11], dex: [3, 12], luck: [5, 14] }, gold: [60, 120], skill: { id: 'bribe', name: '袖の下', uses: 2 }, desc: '金貨を多く持って生まれる。' },
   yohei: { name: '傭兵', cost: 2, dice: { maxHp: [45, 100], str: [6, 15], def: [3, 12], dex: [2, 10], luck: [2, 10] }, skill: { id: 'sutemi', name: '捨て身', uses: 3 }, desc: '体力と腕力が高い。' },
-  touzoku: { name: '盗賊', cost: 4, dice: { maxHp: [36, 90], str: [4, 13], def: [2, 10], dex: [9, 19], luck: [6, 16] }, gold: [20, 60], skill: { id: 'steal', name: '掠め取る', uses: 2 }, desc: '器用で、先に動ける。主でなければ必ず逃げ切る。' },
-  kitoushi: { name: '祈祷師', cost: 6, dice: { maxHp: [40, 96], str: [3, 11], def: [3, 11], dex: [3, 12], luck: [9, 19] }, skill: { id: 'pray', name: '祈る', uses: 2 }, desc: '運が強い。' },
+  kariudo: { name: '狩人', cost: 3, dice: { maxHp: [38, 94], str: [5, 13], def: [2, 10], dex: [8, 17], luck: [4, 13] }, skill: { id: 'shoot', name: '先に射る', passive: true }, desc: '器用。戦いの最初に、かならず先に射る。' },
+  touzoku: { name: '盗賊', cost: 5, dice: { maxHp: [36, 90], str: [4, 13], def: [2, 10], dex: [9, 19], luck: [6, 16] }, gold: [20, 60], skill: { id: 'steal', name: '掠め取る', uses: 2 }, desc: '器用で、先に動ける。主でなければ必ず逃げ切る。' },
+  kitoushi: { name: '祈祷師', cost: 7, dice: { maxHp: [40, 96], str: [3, 11], def: [3, 11], dex: [3, 12], luck: [9, 19] }, skill: { id: 'pray', name: '祈る', uses: 2 }, desc: '運が強い。' },
   hakaarashi: { name: '墓荒らし', cost: 10, dice: { maxHp: [40, 96], str: [5, 14], def: [3, 11], dex: [7, 16], luck: [7, 16] }, gold: [10, 40], skill: { id: 'deadplay', name: '死んだふり', uses: 2 }, desc: 'ゴミ漁りがうまい。' },
+  tatemochi: { name: '盾持ち', cost: 12, dice: { maxHp: [50, 105], str: [6, 14], def: [10, 20], dex: [1, 8], luck: [2, 10] }, skill: { id: 'block', name: '受け止める', uses: 2 }, desc: '守りがとても固い。' },
+  shijin: { name: '詩人', cost: 15, dice: { maxHp: [40, 95], str: [5, 13], def: [2, 10], dex: [6, 15], luck: [10, 19] }, skill: { id: 'sing', name: '歌う', uses: 2 }, desc: '運が強い。古い歌を、なぜか知っている。' },
   kenki: { name: '剣鬼', cost: 40, dice: { maxHp: [55, 110], str: [11, 21], def: [0, 6], dex: [6, 14], luck: [4, 12] }, skill: { id: 'iai', name: '居合', uses: 1 }, desc: '腕力がとても高い。守りは薄い。会心が出やすい。' },
+  // 竜の子：年をとらない（ずっと生まれたときの年）。仕事斡旋所で働けない。運はいつも0
+  ryunoko: { name: '竜の子', cost: 50, dice: { maxHp: [60, 120], str: [9, 18], def: [4, 12], dex: [6, 14], luck: [0, 0] }, skill: { id: 'bite', name: '噛みつく', uses: 3 }, desc: '竜の血をひく。年をとらない。働けない。運がない。' },
 };
 const SKILL_DESC = {
   sutemi: '二倍で斬る。外れやすい。',
@@ -25,7 +34,14 @@ const SKILL_DESC = {
   pray: '体力を4割戻す。',
   deadplay: '相手が去ることがある。主なら、一撃をやり過ごす。',
   iai: '四倍で斬る。外れることがある。',
+  bribe: '金貨を渡して、去ってもらう。主は一撃だけ待つ。',
+  shoot: '戦いの最初に、相手より先に射る。',
+  block: '次の一撃を、盾で受け止める。',
+  sing: '相手が、二度の番のあいだ攻撃を忘れる。',
+  bite: '噛みついて、与えた傷の分だけ体力が戻る。',
 };
+// 竜の子が生まれるときの、婆の一言
+const HAG_RYU = '婆「……その血で行くのかい。水を飲んでも、その血は忘れないよ」';
 
 // ---------- 武具と薬（tier = 街の灯で店に並ぶ段階。0 は最初の持ち物）
 const WEAPONS = {
@@ -54,6 +70,12 @@ const ITEM_ORDER = ['medicine', 'goodmed', 'elixir'];
 
 // ---------- 魔物（kill は墓碑に刻まれる死因の後半。soul は倒したときに戻る魂）
 const ENEMIES = {
+  // 風の丘
+  dog: { name: '野良犬', hp: 10, atk: 4, def: 0, exp: 2, gold: 0, kill: 'に追い回されて、丘を転げ落ちた', intro: '痩せた犬が、低くうなっている。' },
+  whirl: { name: 'つむじ風', hp: 8, atk: 5, def: 0, exp: 2, gold: 0, kill: 'に巻き上げられて、落ちた', intro: '小さなつむじ風が、意地悪く絡みついてくる。' },
+  bee: { name: '大きな蜂', hp: 6, atk: 5, def: 0, exp: 2, gold: 0, kill: 'に刺されて、腫れあがった', intro: '羽音が、耳の後ろで止まった。' },
+  napper: { name: '昼寝を邪魔された男', hp: 12, atk: 3, def: 1, exp: 3, gold: 8, kill: 'に、こっぴどく殴られた', intro: '「せっかくの昼寝を……」男は、杖を振り上げた。' },
+  scarecrow: { name: '風見の案山子', hp: 45, atk: 7, def: 1, exp: 15, gold: 25, soul: 1, special: 'point', kill: 'に、街のほうへ突き落とされた', intro: '風見の下に、案山子が立っている。案山子の腕が、ゆっくりと街のほうを指した。「帰りなさい」' },
   // 眠りの森
   ashwolf: { name: '灰狼', hp: 18, atk: 7, def: 1, exp: 4, gold: 0, kill: 'に喉を裂かれた', intro: '灰色の毛並み。腹を空かせている。' },
   footpad: { name: '痩せた追い剥ぎ', hp: 16, atk: 6, def: 2, exp: 4, gold: 10, kill: 'に刺された。財布は軽かった', intro: '「平和な世の中でも、腹は減るんだよ」' },
@@ -61,12 +83,24 @@ const ENEMIES = {
   crow: { name: '目の多いカラス', hp: 10, atk: 8, def: 0, exp: 3, gold: 3, kill: 'に目をつつかれ、道に迷って死んだ', intro: '数えないほうがいい数の目が、こちらを見ている。' },
   headless: { name: '首のない旅人', hp: 30, atk: 9, def: 2, exp: 12, gold: 20, kill: 'に首を持っていかれた', intro: '旅人は剣を抜いた。どこで見ているのかはわからない。' },
   hangtree: { name: '吊られ樹', hp: 75, atk: 11, def: 3, exp: 30, gold: 45, soul: 2, special: 'double', kill: 'の枝に吊るされた', intro: '枝という枝に、古い縄が下がっている。問いを口にした者たちの縄だ。一本だけ、空いている。' },
+  // 霧の原
+  sheep: { name: '目の赤い羊', hp: 22, atk: 9, def: 2, exp: 6, gold: 0, kill: 'に、霧の中で踏みつけられた', intro: '霧の中から、目の赤い羊が突っこんでくる。' },
+  shadow: { name: '霧の影', hp: 24, atk: 11, def: 1, exp: 7, gold: 0, kill: 'に、自分と同じ顔で刺された', intro: '自分と同じ形の影が、剣を構えた。' },
+  lostman: { name: '道を忘れた男', hp: 28, atk: 10, def: 3, exp: 8, gold: 15, kill: 'に、道を聞かれながら斬られた', intro: '「街はどっちだい」と言いながら、斧を振り上げる。' },
+  belldog: { name: '鈴の犬', hp: 26, atk: 10, def: 2, exp: 7, gold: 0, kill: 'に、鈴の音ごと喉を噛まれた', intro: '首の鈴を鳴らしながら、牙をむく。' },
+  shepherd: { name: '霧の羊飼い', hp: 95, atk: 12, def: 4, exp: 50, gold: 70, soul: 3, special: 'fog', kill: 'の列に、黙って加わった', intro: '霧の向こうで、鈴が鳴る。羊飼いの杖の先で、迷った者たちが列になって歩いている。列の先は、霧の中へ消えている。' },
   // 沈んだ神殿
   drowned: { name: '溺れた信徒', hp: 38, atk: 13, def: 4, exp: 10, gold: 12, kill: 'に水底へ連れていかれた', intro: '濡れた祈祷書を抱えたまま、にこにこと歩いてくる。' },
   bellkeeper: { name: '骨の鐘守', hp: 45, atk: 14, def: 6, exp: 12, gold: 15, kill: 'の鐘で頭を割られた', intro: '鐘の舌を、棍棒のように握っている。' },
   blackwater: { name: '黒い水', hp: 34, atk: 15, def: 3, exp: 11, gold: 0, kill: 'に呑まれ、浮かんでこなかった', intro: '水たまりが、立ち上がった。甘い匂いがする。' },
   choir: { name: '口だけの聖歌隊', hp: 40, atk: 12, def: 5, exp: 11, gold: 8, kill: 'の歌を聴きすぎた', intro: '顔のない子どもたちが、口だけで「わすれましょう」と歌っている。' },
-  priest: { name: '声だけの司祭', hp: 170, atk: 19, def: 6, exp: 85, gold: 120, soul: 6, special: 'fade', kill: 'の説教に押し潰された', intro: '祭壇には誰もいない。声だけが響く。「飲みなさい。忘れなさい。問うてはなりません」' },
+  priest: { name: '声だけの司祭', hp: 170, atk: 19, def: 6, exp: 85, gold: 120, soul: 5, special: 'fade', kill: 'の説教に押し潰された', intro: '祭壇には誰もいない。声だけが響く。「飲みなさい。忘れなさい。問うてはなりません」' },
+  // 干上がった港
+  mudhand: { name: '泥の手', hp: 45, atk: 16, def: 5, exp: 16, gold: 0, kill: 'に、泥の底へ引きこまれた', intro: '泥の中から、手だけが伸びてくる。' },
+  sailor: { name: '錆びた船乗り', hp: 52, atk: 17, def: 6, exp: 18, gold: 25, kill: 'に、錨の綱で締め上げられた', intro: '「錨を上げろ」と、骨が繰り返している。' },
+  crab: { name: '干からびた大蟹', hp: 55, atk: 18, def: 9, exp: 18, gold: 10, kill: 'のはさみに挟まれた', intro: '家ほどの殻。中身は、とっくに乾いている。' },
+  gulls: { name: '鴎の群れ', hp: 40, atk: 18, def: 3, exp: 16, gold: 5, kill: 'に、群がってついばまれた', intro: '海を探して、ずっと鳴いている。' },
+  whale: { name: '骨の鯨', hp: 220, atk: 17, def: 8, exp: 160, gold: 250, soul: 10, special: 'tide', kill: 'に、砂ごと呑みこまれた', intro: '砂が盛り上がった。骨だけの鯨が、陸を泳いでいる。海がなくなったことに、まだ気づいていないらしい。' },
   // 鎖の山
   cinder: { name: '燃え残り', hp: 62, atk: 20, def: 7, exp: 22, gold: 20, kill: 'に抱きつかれ、一緒に燃えた', intro: '人の形をした炭が、まだ燻っている。竜の火に近づきすぎた誰かだ。' },
   ashgiant: { name: '岩の巨人', hp: 78, atk: 22, def: 8, exp: 26, gold: 25, kill: 'に踏まれて、山の一部になった', intro: '山肌だと思っていたものが、立ち上がった。' },
@@ -78,13 +112,54 @@ const ENEMIES = {
   merchant: { name: '行商人', hp: 60, atk: 14, def: 5, exp: 15, gold: 60, kill: 'に返り討ちにされた。商人は強い', intro: '「……そう来ると思ったよ」行商人は荷車から斧を出した。' },
 };
 
-// ---------- 街の外（最初からどこへでも行ける）
-const AREA_ORDER = ['forest', 'chapel', 'mountain'];
+// ---------- 街の外（最初からどこへでも行ける。易しい順）
+// 2026-12-08 オーナー「冒険用のマップは異世界に生きると群馬ファンタジーを参考に」→ 6つ。中の形は場所ごとに違う
+// kind：map＝分かれ道の地図（地点を選んで進む。戻るときは来た道を一つずつ戻る）
+//       depth＝一本道（先へ進むだけ。いつでも街へ引き返せる）
+//       mist＝霧の中（まっすぐ歩くか、勘で歩く。霧が切れるまで出られない）
+// lvl：罠の傷・箱の中身の強さ（1〜3）。stars：門に出す危なさ。short：情報屋と見張り台での呼び名
+// 地図の地点：d＝入口からの歩数、to＝先へつながる地点、boss＝主のいる地点、lines＝着いたときの一言
+const AREA_ORDER = ['hill', 'forest', 'mist', 'chapel', 'port', 'mountain'];
 const AREAS = {
-  forest: { name: '眠りの森', lvl: 1, depth: 6, danger: '★', enemies: ['ashwolf', 'footpad', 'shroom', 'crow'], boss: 'hangtree', desc: '街の人が昼寝をしに来る、明るい森。奥へ行くほど、静かになる。' },
-  chapel: { name: '沈んだ神殿', lvl: 2, depth: 8, danger: '★★', enemies: ['drowned', 'bellkeeper', 'blackwater', 'choir'], boss: 'priest', desc: '膝まで水に浸かった古い神殿。壁には、竜の彫り物。どこかで鐘が鳴っている。' },
-  mountain: { name: '鎖の山', lvl: 3, depth: 10, danger: '★★★', enemies: ['cinder', 'ashgiant', 'mole', 'pilgrim'], boss: 'ashbeast', desc: '岩に打ち込まれた太い鎖が、何本も頂へ伸びている。頂のほうから、熱い風が吹いてくる。' },
+  hill: { name: '風の丘', short: '丘', kind: 'map', lvl: 1, stars: 1, enemies: ['dog', 'whirl', 'bee', 'napper'], boss: 'scarecrow', start: 'foot', nodes: {
+    foot: { name: '丘のふもと', d: 0, to: ['sheep', 'wall'], lines: ['街の屋根が、すぐそこに見える。羊が草を食んでいる。', 'ゆるい坂。街の子どもが、凧を揚げている。'] },
+    sheep: { name: '羊の道', d: 1, to: ['rock', 'mill'], lines: ['羊の通り道。羊は、こちらを見もしない。', '踏み固められた細い道。草に、羊の毛が絡んでいる。'] },
+    wall: { name: '崩れた石垣', d: 1, to: ['mill', 'flowers'], lines: ['崩れた石垣が続いている。誰が積んだのかは、誰も知らない。', '石垣の陰で、風がやんだ。'] },
+    rock: { name: '見晴らし岩', d: 2, to: ['ridge'], lines: ['岩の上から、街が見渡せる。屋根が、金貨のように光っている。', '遠くに森。その向こうに、白い霧。'] },
+    mill: { name: '風車の跡', d: 2, to: ['ridge'], lines: ['羽根の折れた風車小屋。中で、風だけが回っている。', '石臼が転がっている。粉を挽いたのは、ずっと昔だ。'] },
+    flowers: { name: '白い花畑', d: 2, to: ['ridge'], lines: ['一面の白い花。匂いで、頭がぼんやりする。', '花の間を、蜂が忙しく飛んでいる。'] },
+    ridge: { name: '丘の背', d: 3, to: ['top'], lines: ['風が強くなった。てっぺんで、何かがきしんでいる。', '草が、いっせいに街のほうへなびいている。'] },
+    top: { name: 'てっぺん', d: 4, to: [], boss: true, lines: ['てっぺんに、古い風見が立っている。'] },
+  } },
+  forest: { name: '眠りの森', short: '森', kind: 'map', lvl: 1, stars: 2, enemies: ['ashwolf', 'footpad', 'shroom', 'crow'], boss: 'hangtree', start: 'entry', nodes: {
+    entry: { name: '森の入口', d: 0, to: ['sunny', 'brook'], lines: ['街の人が昼寝をしに来る、明るい森。奥へ行くほど、静かになる。', '木漏れ日の下で、街の人が昼寝をしている。'] },
+    sunny: { name: '木漏れ日の道', d: 1, to: ['log'], lines: ['木漏れ日が明るい。街の声が、まだ聞こえる。', '道ばたに、誰かの忘れた弁当箱。'] },
+    brook: { name: '沢のほとり', d: 1, to: ['log', 'mossy'], lines: ['冷たい沢。水を見ると、なぜか少しだけ怖い。', '小鳥が鳴いている。'] },
+    log: { name: '倒れた大木', d: 2, to: ['path', 'ropes'], lines: ['大木が道をふさいでいる。道が二つに分かれている。', '道が細くなってきた。'] },
+    mossy: { name: '苔の谷', d: 2, to: ['ropes'], lines: ['足元が柔らかい。苔が、足音を吸いこむ。', '葉の擦れる音が、足音に聞こえる。'] },
+    path: { name: '苔の小道', d: 3, to: ['deep'], lines: ['鳥の声が止んだ。', 'もう、街の声は聞こえない。'] },
+    ropes: { name: '縄の木立', d: 3, to: ['deep'], lines: ['木の幹に、古い縄の跡がある。', '木々が、こちらを見ている気がする。'] },
+    deep: { name: '森の奥', d: 4, to: ['hang'], lines: ['枝から下がった縄が、風もないのに揺れている。', '日の光が、ここまで届かない。'] },
+    hang: { name: '縄の広場', d: 5, to: [], boss: true, lines: ['枝という枝に、古い縄が下がっている。'] },
+  } },
+  mist: { name: '霧の原', short: '霧', kind: 'mist', lvl: 2, stars: 2, enemies: ['sheep', 'shadow', 'lostman', 'belldog'], boss: 'shepherd', desc: '見渡すかぎりの白い霧。入った者は、なかなか出てこない。' },
+  chapel: { name: '沈んだ神殿', short: '神殿', kind: 'depth', lvl: 2, stars: 3, depth: 8, enemies: ['drowned', 'bellkeeper', 'blackwater', 'choir'], boss: 'priest', desc: '膝まで水に浸かった古い神殿。壁には、竜の彫り物。どこかで鐘が鳴っている。' },
+  port: { name: '干上がった港', short: '港', kind: 'map', lvl: 3, stars: 4, enemies: ['mudhand', 'sailor', 'crab', 'gulls'], boss: 'whale', start: 'gate', nodes: {
+    gate: { name: '港の入口', d: 0, to: ['pier', 'sheds'], lines: ['干上がった港。ひび割れた泥の上に、船が何艘も傾いている。', '潮の匂いだけが残っている。海は、どこにもない。'] },
+    pier: { name: '傾いた桟橋', d: 1, to: ['wrecks'], lines: ['桟橋が、何もない泥の上へ突き出している。', '杭に、錆びた鎖が巻きついたままだ。'] },
+    sheds: { name: '倉庫通り', d: 1, to: ['wrecks', 'tower'], lines: ['倉庫が並んでいる。扉は、どれも内側から閉ざされている。', '積み荷の札が落ちている。字は、もう読めない。'] },
+    wrecks: { name: '船の墓場', d: 2, to: ['mud'], lines: ['大きな船が、腹を見せて倒れている。', '帆の切れ端が、風もないのにはためいている。'] },
+    tower: { name: '古い灯台', d: 2, to: ['mud'], lines: ['灯のない灯台。螺旋の階段が、上まで続いている。', '灯台の下に、割れたレンズの欠片が光っている。'] },
+    mud: { name: '泥の底', d: 3, to: ['offing'], lines: ['足が、くるぶしまで泥に沈む。', '泥の中で、何かが泡を吐いた。'] },
+    offing: { name: '沖だった所', d: 4, to: ['bed'], lines: ['ここは、昔は海の真ん中だったのだろう。', '貝殻が、一面に白く積もっている。'] },
+    bed: { name: '鯨の寝床', d: 5, to: [], boss: true, lines: ['巨大な骨が、砂に半分埋まっている。'] },
+  } },
+  mountain: { name: '鎖の山', short: '山', kind: 'depth', lvl: 3, stars: 5, depth: 10, enemies: ['cinder', 'ashgiant', 'mole', 'pilgrim'], boss: 'ashbeast', desc: '岩に打ち込まれた太い鎖が、何本も頂へ伸びている。頂のほうから、熱い風が吹いてくる。' },
 };
+// 霧の原の一言
+const MIST_LINES = ['霧で、三歩先も見えない。', 'どこかで、鈴が鳴った。', '足元の草が濡れている。同じところを歩いている気がする。', '霧の向こうを、誰かが横切った。', '自分の足音が、遅れて聞こえる。', '霧の中で、羊が一頭、じっとこちらを見ている。'];
+const MIST_EXIT = '霧が切れた。遠くに、街の屋根が見える。';
+const MIST_WARN = '一度入ると、霧が切れるまで出られない。';
 
 // ---------- 街の中の場所（7つ。左に4つ、右に3つ並ぶ）
 const PLACES = [
@@ -271,13 +346,8 @@ const GATE_LINES = [
   '門の外から、乾いた風が吹きこんでくる。',
   '門番が、パンをかじりながらあくびをした。',
 ];
-// 街の外：浅いところ・中ほど・深いところで変わる
+// 一本道の場所（神殿・山）：浅いところ・中ほど・深いところで変わる
 const AREA_LINES = {
-  forest: [
-    ['木漏れ日が明るい。街の声が、まだ聞こえる。', '昼寝をしている街の人がいる。起こさないでおいた。', '小鳥が鳴いている。', '道ばたに、誰かの忘れた弁当箱。'],
-    ['道が細くなってきた。', '鳥の声が止んだ。', '木の幹に、古い縄の跡がある。', '葉の擦れる音が、足音に聞こえる。'],
-    ['もう、街の声は聞こえない。', '木々が、こちらを見ている気がする。', '枝から下がった縄が、風もないのに揺れている。', '日の光が、ここまで届かない。'],
-  ],
   chapel: [
     ['膝まで水に浸かった回廊。水は冷たい。', '壁に、竜の彫り物が続いている。', '遠くで鐘が鳴った。', '水面に、天井の割れ目から光が落ちている。'],
     ['水が腰まで来た。', '柱に、削られた字の跡がある。', '水の中を、何かが横切った。', '鐘の音が、さっきより近い。'],
@@ -304,7 +374,7 @@ const STREET_LINES = {
 const CLINIC_LINES = ['手当て係が、にこにこと迎えた。', '薬草の匂いがする。', '手当て係「古い傷跡も、灯の下なら薄くなりますよ」'];
 const SMITH_LINES = ['炉の火が赤い。この街で火を見るのは珍しい。', '鍛冶屋が黙って槌を振っている。', '鍛冶屋「火は、山から分けてもらったんだとさ。誰に聞いたかは忘れた」'];
 const RECORDS_LINES = ['棚に、番号だけの帳面が並んでいる。', '記録係「名前は書きません。番号だけです。決まりですから」', '埃の匂い。誰も読みに来ないらしい。'];
-const WATCH_LINES = ['台の上から、森と神殿と山が見える。', '見張り「ここからだと、山の頂の火まで見えますよ」', '風が強い。街が小さく見える。'];
+const WATCH_LINES = ['台の上から、丘も森も、港の跡も見える。霧の原だけは、白く塗りつぶされている。', '見張り「ここからだと、山の頂の火まで見えますよ」', '風が強い。街が小さく見える。'];
 // 記録所の手がかり：まだ思い出していない話のありか（かけらの番号の順）
 const FRAG_HINTS = [
   '森の道ばたに、苔むした石がある。',
@@ -326,8 +396,10 @@ const FORGE_MAX = 3; // 得物と防具は、それぞれ+3まで鍛えられる
 const forgeCost = (n) => 20 + n * 30; // 20G・50G・80G
 const HINT_PRICE = 10;
 
-// 最奥の手前（主がいるとき）。主の戦いからは逃げられない
+// 主の手前（主がいるとき）。主の戦いからは逃げられない。霧の原の主は、霧の中で急に出てくる
 const AREA_LAST = {
+  hill: 'てっぺんで、風見がきしんでいる。入れば、もう逃げられない。',
+  port: '砂の下で、何か大きなものが寝返りを打った。入れば、もう逃げられない。',
   forest: '森の奥から、縄のきしむ音がする。入れば、もう逃げられない。',
   chapel: '奥の祭壇から、声が響いてくる。入れば、もう逃げられない。',
   mountain: '頂から、火の粉が降ってくる。入れば、もう逃げられない。',
@@ -361,6 +433,29 @@ const EVENTS = [
     { label: '薬を買う', sub: '15G', need: (h) => h.gold >= 15, run: (h) => { h.gold -= 15; h.items.medicine++; good('苦い薬を買った。'); } },
     { label: '荷車を襲う', cls: 'danger', run: () => startBattle('merchant') },
   ] },
+  // 風の丘
+  { id: 'flock', area: 'hill', w: 5, text: '羊飼いのいない羊の群れ。一頭が、こちらに寄ってきた。', choices: [
+    { label: '撫でる', run: (h) => { const v = heal(range(6, 12)); good(`羊は、されるままになっていた。体力が${v}戻った。`); } },
+    { label: '連れて帰る', sub: '2日', run: (h) => {
+      if (!passDays(2)) return;
+      if (chance(0.6)) { const g = range(15, 30); h.gold += g; good(`街の肉屋が、${g}ゴールドで引き取った。羊は、最後までおとなしかった。`); }
+      else dim('途中で、羊がいなくなった。最初からいなかった気もする。');
+    } },
+  ] },
+  { id: 'kite', area: 'hill', w: 4, text: '木の枝に、子どもの凧が引っかかっている。下で子どもが泣いている。', choices: [
+    { label: '取ってやる', run: (h) => {
+      if (chance(0.3 + h.dex * 0.04)) { good('凧を取ってやった。子どもが、懐のパンを半分くれた。'); heal(15); gainExp(4); }
+      else { hurt('枝が折れた。凧と一緒に落ちた。'); damage(range(3, 8), '風の丘で、凧を取ろうとして木から落ちた'); }
+    } },
+    { label: '放っておく', run: () => dim('子どもの泣き声が、しばらく風に乗ってついてきた。') },
+  ] },
+  { id: 'picnic', area: 'hill', w: 4, text: '街の家族が、丘の上でパンを広げている。', choices: [
+    { label: '分けてもらう', run: (h) => { const v = heal(Math.round(h.maxHp * 0.3)); good(`王のパンを、ひと切れ分けてくれた。体力が${v}戻った。`); } },
+    { label: '籠の金貨を取る', cls: 'danger', run: (h) => {
+      if (chance(0.5)) { const g = range(10, 25); h.gold += g; say(`${g}ゴールド。家族は、パンに夢中で気づかなかった。`); }
+      else { hurt('昼寝をしていた父親が、起きた。'); startBattle('napper'); }
+    } },
+  ] },
   // 眠りの森
   { id: 'headless', area: 'forest', w: 5, text: '首から上のない旅人が、街の方角を尋ねてくる。声がどこから出ているのかはわからない。', choices: [
     { label: '街の方角を指さす', run: () => { good('旅人は丁寧に頭を下げた。……下げる頭はないが。'); gainExp(6); } },
@@ -388,6 +483,37 @@ const EVENTS = [
       remember(1, '読めないはずの古い字が、なぜか読めた。');
     } },
     { label: '通り過ぎる', run: () => dim('石は、ずっと前からそこにあったような顔をしていた。') },
+  ] },
+  // 霧の原
+  { id: 'lostsoul', area: 'mist', w: 5, text: '霧の中に、男がうずくまっている。「街はどっちだい。もう何日も歩いているんだ」', choices: [
+    { label: '一緒に歩く', sub: '2日', run: (h) => {
+      if (!passDays(2)) return;
+      if (chance(0.6)) { h.mistExit = true; h.scene = MIST_EXIT; good('男が「あっちだ」と指さした先で、霧が切れた。男は、また霧の中へ戻っていった。'); }
+      else { hurt('男は、急に斧を振り上げた。「おまえが、道を隠したんだな」'); startBattle('lostman'); }
+    } },
+    { label: '放っておく', run: () => dim('男は、同じ問いを霧に向かって繰り返していた。') },
+  ] },
+  // 霧の主が近づいてきたとき（ふつうの出来事には混ざらない）
+  { id: 'shepherd', area: 'boss', w: 0, text: '鈴の音が、すぐそばで止まった。霧の向こうに、杖を持った影が立っている。', choices: [
+    { label: '向き合う', cls: 'danger', run: (h, a) => startBattle(a.boss, true) },
+    { label: '息をひそめる', run: (h, a) => {
+      if (chance(0.35 + h.luck * 0.03)) dim('影は、しばらくこちらを向いていたが、やがて鈴の音とともに遠ざかった。');
+      else { hurt('杖の先が、まっすぐお前を指した。'); startBattle(a.boss, true); }
+    } },
+  ] },
+  { id: 'mistbell', area: 'mist', w: 5, text: 'どこかで、鈴が鳴っている。音は、だんだん近づいてくる。', choices: [
+    { label: '鈴のほうへ', cls: 'danger', run: (h, a) => {
+      if (h.depth >= 3 && !(h.slain && h.slain[h.area])) { hurt('鈴の音が、すぐそばで止まった。'); startBattle(a.boss, true); }
+      else startBattle('belldog');
+    } },
+    { label: 'じっと待つ', sub: '1日', run: (h) => { if (!passDays(1)) return; dim('鈴の音は、遠ざかっていった。'); } },
+  ] },
+  { id: 'footprints', area: 'mist', w: 4, text: '濡れた草に、足跡が続いている。……自分の足跡だ。', choices: [
+    { label: '足跡を外れる', run: (h) => {
+      if (chance(0.3 + h.luck * 0.03)) { h.mistExit = true; h.scene = MIST_EXIT; good('足跡のない方へ歩くと、霧が切れた。'); }
+      else { hurt('足跡のない方は、崖だった。'); damage(range(6, 14), '霧の原で、足跡を外れて崖から落ちた'); }
+    } },
+    { label: '足跡をたどる', run: () => dim('しばらく歩くと、また同じ場所に出た。') },
   ] },
   // 沈んだ神殿
   { id: 'mural', area: 'chapel', w: 4, frag: 2, text: '水の底に、壁画が沈んでいる。竜と、人と、火が描かれているようだ。', choices: [
@@ -423,6 +549,33 @@ const EVENTS = [
       else { good(`${n}回で鳴りやんだ。なぜか、少し賢くなった気がする。`); gainExp(n); }
     } },
     { label: '耳をふさぐ', run: () => dim('指の隙間から、鐘の音が入ってきた。数えないようにした。') },
+  ] },
+  // 干上がった港
+  { id: 'bottle', area: 'port', w: 5, text: '泥に、瓶が刺さっている。中に、丸めた紙が入っている。', choices: [
+    { label: '割って読む', run: (h) => {
+      if (chance(0.3)) { hurt('瓶の欠片で、手を切った。'); if (!damage(range(5, 12), '干上がった港で、瓶の欠片で手を切った')) return; }
+      good('紙には、知らない名前と「帰りを待つ」とだけ書いてあった。胸の奥が、少し痛んだ。'); gainExp(15);
+    } },
+    { label: '放っておく', run: () => dim('瓶は、来ない海を待つように、泥に刺さったままだった。') },
+  ] },
+  { id: 'climb', area: 'port', w: 4, text: '古い灯台の扉が開いている。階段は、上まで続いている。', choices: [
+    { label: '登る', sub: '2日', run: (h) => {
+      if (!passDays(2)) return;
+      if (chance(0.3)) { hurt('朽ちた段が抜けた。'); if (!damage(range(10, 20), '干上がった港で、灯台の階段が抜けた')) return; }
+      dim('てっぺんから見ると、海のあった場所が、どこまでも白く乾いていた。');
+      if (chance(0.15)) { h.items.elixir++; good('灯の皿に、竜の涙がひと粒残っていた。'); }
+      else { h.items.goodmed++; good('灯台守の棚に、よく効く薬が残っていた。'); }
+    } },
+    { label: '下で休む', run: (h) => { const v = heal(Math.round(h.maxHp * 0.2)); dim(`灯台の陰で休んだ。体力が${v}戻った。`); } },
+  ] },
+  { id: 'cargo', area: 'port', w: 5, text: '傾いた船の船倉に、木箱が積まれたままになっている。', choices: [
+    { label: '開ける', run: (h) => {
+      const r = Math.random();
+      if (r < 0.55) { const g = range(40, 90); h.gold += g; good(`${g}ゴールド分の金貨が詰まっていた。どこへ運ぶはずだったのだろう。`); }
+      else if (r < 0.8) randomGear(3);
+      else { hurt('箱の陰から、骨の手が伸びた。'); startBattle('sailor'); }
+    } },
+    { label: '放っておく', run: () => dim('積み荷は、届け先を忘れたまま眠っている。') },
   ] },
   // 鎖の山
   { id: 'buried', area: 'mountain', w: 5, text: '崩れた岩の間から、人の手が突き出ている。指が、かすかに動いた。', choices: [

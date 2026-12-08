@@ -48,8 +48,9 @@ const dim = (t) => say(t, 'dim');
 // ---------- 冒険者
 const H = () => S.hero;
 const ageOf = (h) => h.startAge + Math.floor(h.days / 360);
-const atkOf = (h) => h.str + WEAPONS[h.weapon].atk;
-const defOf = (h) => h.def + ARMORS[h.armor].def;
+// wplus・aplus：灯の通りの鍛冶場で鍛えた分（得物や防具を替えると消える）
+const atkOf = (h) => h.str + WEAPONS[h.weapon].atk + (h.wplus || 0);
+const defOf = (h) => h.def + ARMORS[h.armor].def + (h.aplus || 0);
 const expNeed = (h) => h.lv * 10;
 const tier = () => (S.town.light >= 40 ? 3 : S.town.light >= 15 ? 2 : 1);
 // 灯が効くのは120まで（増えすぎて壊れないように）
@@ -95,9 +96,12 @@ function birth() {
 }
 
 function heal(n) { const h = H(); const v = Math.max(0, Math.min(n, h.maxHp - h.hp)); h.hp += v; return v; }
+// 最大体力が減る傷。減った分は傷跡（scar）として覚えておき、灯の通りの施療院で治せる
 function loseMaxHp(n) {
   const h = H();
+  const before = h.maxHp;
   h.maxHp = Math.max(10, h.maxHp - n); h.hp = Math.min(h.hp, h.maxHp);
+  h.scar = (h.scar || 0) + (before - h.maxHp);
   if (h.peak) h.peak.maxHp = Math.max(10, h.peak.maxHp - n);
 }
 
@@ -174,11 +178,11 @@ function offerGear(kind, id) {
   const h = H();
   if (kind === 'w') {
     const w = WEAPONS[id];
-    if (w.atk > WEAPONS[h.weapon].atk) { h.weapon = id; good(`${w.name}（攻+${w.atk}）を手に入れた。持ち替えた。`); }
+    if (w.atk > WEAPONS[h.weapon].atk + (h.wplus || 0)) { h.weapon = id; h.wplus = 0; good(`${w.name}（攻+${w.atk}）を手に入れた。持ち替えた。`); }
     else dim(`${w.name}を見つけたが、今の得物のほうがましだ。`);
   } else {
     const a = ARMORS[id];
-    if (a.def > ARMORS[h.armor].def) { h.armor = id; good(`${a.name}（守+${a.def}）を手に入れた。身につけた。`); }
+    if (a.def > ARMORS[h.armor].def + (h.aplus || 0)) { h.armor = id; h.aplus = 0; good(`${a.name}（守+${a.def}）を手に入れた。身につけた。`); }
     else dim(`${a.name}を見つけたが、今の防具のほうがましだ。`);
   }
 }
@@ -238,7 +242,9 @@ function die(cause) {
   const h = H();
   const ash = h.soulGot || 0;
   S.town.deaths += 1;
-  const grave = { gen: h.gen, job: h.job, age: ageOf(h), lv: h.lv, cause, ash, weapon: h.weapon, dug: false, line: epitaphLine(h) };
+  // area：死んだ場所（記録所で数える）
+  const area = h.where === 'out' ? h.area : h.where;
+  const grave = { gen: h.gen, job: h.job, age: ageOf(h), lv: h.lv, cause, ash, area, weapon: h.weapon, dug: false, line: epitaphLine(h) };
   S.town.graves.unshift(grave);
   if (S.town.graves.length > 80) S.town.graves.length = 80;
   // fresh：まず「死んだ」とだけ見せて、押すと墓へ
@@ -258,10 +264,13 @@ function feast() {
 function retire() {
   const h = H();
   const light = retireLight(h);
+  const before = S.town.light;
   S.town.light += light;
   const soul = retireSoul(h) ? gainSoul(retireSoul(h)) : 0;
   S.town.keepers.unshift({ gen: h.gen, job: h.job, age: ageOf(h), lv: h.lv, light });
-  ui.end = { type: 'retire', gen: h.gen, light, ash: soul };
+  // この灯で新しく開いた、灯の通りの場所
+  const opened = STREET.filter((x) => before < x.light && S.town.light >= x.light).map((x) => x.name);
+  ui.end = { type: 'retire', gen: h.gen, light, ash: soul, opened };
   S.hero = null;
 }
 
@@ -637,9 +646,9 @@ function bestPotion(h) {
 }
 const potionCount = (h) => ITEM_ORDER.reduce((n, k) => n + h.items[k], 0);
 // 店で次に買う価値のある品（今より強い中で一番安いもの）
-function nextGear(list, cur, key) {
+function nextGear(list, cur, key, plus) {
   const t = tier();
-  const ok = Object.entries(list).filter(([, x]) => x.tier >= 1 && x.tier <= t && x[key] > list[cur][key]);
+  const ok = Object.entries(list).filter(([, x]) => x.tier >= 1 && x.tier <= t && x[key] > list[cur][key] + (plus || 0));
   ok.sort((p, q) => p[1].price - q[1].price);
   return ok[0] || null;
 }
@@ -739,6 +748,7 @@ function endView() {
         `${e.gen}代目は、灯守になった。`,
         '塔の上から見る通りは、思っていたより狭かった。',
         { t: `街の灯 +${e.light}（${S.town.light}）${e.ash ? `　魂 +${e.ash}` : ''}`, c: 'good' },
+        e.opened && e.opened.length ? { t: `灯の通りに、${e.opened.join('と')}が開いた。`, c: 'good' } : null,
       ],
       choices: [C('水辺へ', toWaterside, '', false, 'main')],
     };
@@ -771,13 +781,117 @@ function townView() {
     case 'ask': return askView();
     case 'retire': return retireView();
     case 'gate': return gateView();
+    case 'street': return streetView();
+    case 'clinic': return clinicView();
+    case 'smith': return smithView();
+    case 'records': return recordsView();
+    case 'watch': return watchView();
     default: break;
   }
   h.sub = null;
+  const first = STREET[0].light;
+  const ch = PLACES.map(([id, name]) => C(name, () => { H().sub = id; }));
+  // 右下：灯の通り（街の灯が最初の場所の分に届くまでは、暗くて入れない）
+  ch.push(C('灯の通り', () => { H().sub = 'street'; }, S.town.light < first ? `灯${first}` : '', S.town.light < first, '', 'R4'));
+  return { place: '街', text: ui.arrival ? ARRIVAL : [townDesc()], choices: ch };
+}
+
+// ---------- 灯の通り（街の灯がともるたびに、場所が一つずつ開く）
+const streetOpen = (x) => S.town.light >= x.light;
+function streetView() {
+  const all = STREET.every(streetOpen);
+  const ch = STREET.map((x, i) => (streetOpen(x)
+    ? C(x.name, () => { H().sub = x.id; ui.info = null; }, '', false, '', `L${i + 1}`)
+    : C('（暗い）', () => {}, `灯${x.light}`, true, '', `L${i + 1}`)));
+  ch.push(back(null));
+  return { place: '灯の通り', text: [placeLine(all ? 'street-full' : 'street', all ? STREET_LINES.full : STREET_LINES.part), { t: `街の灯 ${S.town.light}`, c: 'dim' }], choices: ch };
+}
+// 施療院：傷跡（減った最大体力）を治す・苦い薬を安く分けてもらう
+function healScar() {
+  const h = H(), n = h.scar || 0, cost = n * HEAL_SCAR_PER;
+  h.gold -= cost;
+  h.scar = 0;
+  h.maxHp += n; h.hp += n;
+  if (h.peak) { h.peak.maxHp += n; ageBody(ageOf(h)); }
+  good(`傷跡が薄くなった。最大体力+${n}`);
+}
+function clinicView() {
+  const h = H(), n = h.scar || 0, cost = n * HEAL_SCAR_PER;
+  const text = [placeLine('clinic', CLINIC_LINES)];
+  if (n) text.push({ t: `傷跡　最大体力-${n}`, c: 'dim' });
   return {
-    place: '街',
-    text: ui.arrival ? ARRIVAL : [townDesc()],
-    choices: PLACES.map(([id, name]) => C(name, () => { H().sub = id; })),
+    place: '施療院',
+    text,
+    choices: [
+      C('傷跡を治す', healScar, n ? `${cost}G` : '', !n || h.gold < cost),
+      C('薬を分けてもらう', () => { h.gold -= CLINIC_MED; h.items.medicine += 1; good('苦い薬を分けてもらった。'); }, `${CLINIC_MED}G`, h.gold < CLINIC_MED),
+      back('street', '灯の通りへ'),
+    ],
+  };
+}
+// 鍛冶場：今の得物と防具を、それぞれ+3まで鍛える（替えると消える）
+function forge(kind) {
+  const h = H(), key = kind === 'w' ? 'wplus' : 'aplus', n = h[key] || 0;
+  h.gold -= forgeCost(n);
+  h[key] = n + 1;
+  good(kind === 'w' ? `${WEAPONS[h.weapon].name}を鍛えた。攻+${h[key]}` : `${ARMORS[h.armor].name}を繕った。守+${h[key]}`);
+}
+function smithView() {
+  const h = H(), w = h.wplus || 0, a = h.aplus || 0;
+  const btn = (kind, n, label, unit) => (n >= FORGE_MAX
+    ? C(label, () => {}, `${unit}+${FORGE_MAX}`, true)
+    : C(label, () => forge(kind), `${unit}+${n + 1}・${forgeCost(n)}G`, h.gold < forgeCost(n)));
+  return {
+    place: '鍛冶場',
+    text: [placeLine('smith', SMITH_LINES), { t: '得物や防具を替えると、鍛えた分は消える。', c: 'dim' }],
+    choices: [btn('w', w, '得物を鍛える', '攻'), btn('a', a, '防具を繕う', '守'), back('street', '灯の通りへ')],
+  };
+}
+// 記録所：前の生たちの記録と、まだ思い出していない話の手がかり
+const PLACE_NAME = { town: '街', jail: 'やすらぎの家' };
+function recordsLines() {
+  const t = S.town, all = [...t.graves, ...t.keepers];
+  if (!all.length) return ['記録係「まだ、何も書いてありません」'];
+  const where = {};
+  for (const g of t.graves) {
+    const n = g.area ? (AREAS[g.area] ? AREAS[g.area].name : PLACE_NAME[g.area]) : (AREA_ORDER.map((id) => AREAS[id].name).find((x) => g.cause.startsWith(x)));
+    if (n) where[n] = (where[n] || 0) + 1;
+  }
+  const top = Object.entries(where).sort((p, q) => q[1] - p[1])[0];
+  return [
+    { t: `${t.gen}代　墓 ${t.graves.length}　灯守 ${t.keepers.length}`, c: 'stat' },
+    { t: `いちばん長く生きた　${Math.max(...all.map((x) => x.age))}歳`, c: 'stat' },
+    { t: `いちばん強かった　Lv${Math.max(...all.map((x) => x.lv))}`, c: 'stat' },
+    top ? { t: `いちばん多く死んだ場所　${top[0]}`, c: 'stat' } : null,
+  ];
+}
+function findHint() {
+  const h = H(), f = frags();
+  h.gold -= HINT_PRICE;
+  const i = FRAG_HINTS.findIndex((x, k) => !f.includes(k + 1));
+  if (i < 0) { dim('記録係「もう、探すものはありません」'); return; }
+  dim('記録係「帳面の端に、こうありました」');
+  say(FRAG_HINTS[i], 'frag');
+}
+function recordsView() {
+  const h = H(), done = frags().length >= FRAGS.length;
+  return {
+    place: '記録所',
+    text: ui.info ? recordsLines() : [placeLine('records', RECORDS_LINES)],
+    choices: [
+      C('前の生の記録', () => { ui.info = 'records'; }, '', false, ui.info ? 'on' : ''),
+      C('手がかりを探す', findHint, done ? '' : `${HINT_PRICE}G`, done || h.gold < HINT_PRICE),
+      back('street', '灯の通りへ'),
+    ],
+  };
+}
+// 見張り台：主とはぐれ竜のことが、ただでわかる（中身は情報屋と同じ）
+function watchView() {
+  const look = (key, label) => C(label, () => { ui.info = key; }, '', false, ui.info === key ? 'on' : '');
+  return {
+    place: '見張り台',
+    text: ui.info ? bossInfo(ui.info) : [placeLine('watch', WATCH_LINES)],
+    choices: [look('forest', '森を見る'), look('chapel', '神殿を見る'), look('mountain', '山を見る'), look('stray', '空を見る'), back('street', '灯の通りへ')],
   };
 }
 
@@ -811,15 +925,15 @@ function workView() {
 }
 function shopView() {
   const h = H(), t = tier(), ch = [];
-  const nw = nextGear(WEAPONS, h.weapon, 'atk');
+  const nw = nextGear(WEAPONS, h.weapon, 'atk', h.wplus);
   if (nw) {
     const [k, w] = nw;
-    ch.push(C(`${w.name}を買う`, () => { h.gold -= w.price; h.weapon = k; good(`${w.name}を買った。前の得物は店主が引き取った。ただで。`); }, `攻+${w.atk}・${w.price}G`, h.gold < w.price));
+    ch.push(C(`${w.name}を買う`, () => { h.gold -= w.price; h.weapon = k; h.wplus = 0; good(`${w.name}を買った。前の得物は店主が引き取った。ただで。`); }, `攻+${w.atk}・${w.price}G`, h.gold < w.price));
   } else ch.push(C('得物', () => {}, '', true));
-  const na = nextGear(ARMORS, h.armor, 'def');
+  const na = nextGear(ARMORS, h.armor, 'def', h.aplus);
   if (na) {
     const [k, a] = na;
-    ch.push(C(`${a.name}を買う`, () => { h.gold -= a.price; h.armor = k; good(`${a.name}を買った。古いほうは店主が引き取った。ただで。`); }, `守+${a.def}・${a.price}G`, h.gold < a.price));
+    ch.push(C(`${a.name}を買う`, () => { h.gold -= a.price; h.armor = k; h.aplus = 0; good(`${a.name}を買った。古いほうは店主が引き取った。ただで。`); }, `守+${a.def}・${a.price}G`, h.gold < a.price));
   } else ch.push(C('防具', () => {}, '', true));
   const mk = t >= 2 ? 'goodmed' : 'medicine', m = ITEMS[mk];
   ch.push(C(`${m.name}を買う`, () => { h.gold -= m.price; h.items[mk] += 1; good(`${m.name}を買った。`); }, `体力${m.heal}・${m.price}G`, h.gold < m.price));
@@ -1051,8 +1165,8 @@ function renderSide() {
       [`経験 ${h.exp} / ${expNeed(h)}`, 'dim'],
     ]);
     lines($('#gearText'), [
-      ['得物', 'k'], [WEAPONS[h.weapon].name],
-      ['防具', 'k'], [ARMORS[h.armor].name],
+      ['得物', 'k'], [WEAPONS[h.weapon].name + (h.wplus ? `+${h.wplus}` : '')],
+      ['防具', 'k'], [ARMORS[h.armor].name + (h.aplus ? `+${h.aplus}` : '')],
       [`薬 ${potionCount(h)}`],
     ]);
   } else {

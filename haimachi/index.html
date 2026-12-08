@@ -19,7 +19,7 @@
 <div id="screen">
   <header id="top"></header>
   <nav id="left" class="col"></nav>
-  <main id="scene"><div id="sceneText"></div></main>
+  <main id="scene"><div id="art" aria-hidden="true"><div id="artBg"></div><div id="artFig"></div></div><div id="sceneText"></div></main>
   <nav id="right" class="col"></nav>
   <section id="stats"></section>
   <section id="msg"></section>
@@ -27,6 +27,7 @@
   <div id="flash" aria-hidden="true"></div>
   <!-- 題名の画面（開くたびに出す） -->
   <div id="title">
+    <div id="titleArt" aria-hidden="true"></div>
     <div class="tbox">
       <h1>灰街の冒険者</h1>
       <p>― 長生きはしない ―</p>
@@ -36,12 +37,15 @@
   <div id="menu" hidden>
     <div class="box">
       <p>灰街の冒険者　― 長生きはしない ―</p>
+      <button id="soundBtn" type="button">曲：あり</button>
       <button id="reset" type="button">データを消して最初から</button>
       <button id="menuClose" type="button">閉じる</button>
     </div>
   </div>
 </div>
 <script src="data.js"></script>
+<script src="art.js"></script>
+<script src="bgm.js"></script>
 <script src="game.js"></script>
 <script>
   // 電波がなくても遊べるようにする（https か localhost のときだけ動く）

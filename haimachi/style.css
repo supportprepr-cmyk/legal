@@ -127,6 +127,19 @@ body.rot #screen {
   background: radial-gradient(ellipse at center, #1d1b18 0%, #0f0e0c 78%);
   line-height: 1.6;
 }
+/* 絵（art.js）：場面の背景と、真ん中に立つ影。文字は上に重ねるので、上のほうを暗くする */
+#art, #artBg, #titleArt { position: absolute; inset: 0; pointer-events: none; }
+#artBg svg, #titleArt svg { width: 100%; height: 100%; display: block; }
+#art::after { content: ""; position: absolute; inset: 0; background: linear-gradient(rgba(12, 11, 10, .66), rgba(12, 11, 10, .28) 46%, rgba(12, 11, 10, 0) 70%); }
+#artFig { position: absolute; left: 50%; bottom: 1%; height: 74%; aspect-ratio: 1 / 1; transform: translateX(-50%); transition: opacity .5s, transform .5s; }
+#artFig svg { width: 100%; height: 100%; display: block; }
+#artFig.in { animation: figIn .7s ease-out both; }
+#artFig.boss { height: 96%; }
+#artFig.side { left: 72%; height: 66%; }
+#artFig.faint { opacity: .5; }
+#artFig.down { opacity: .16; transform: translateX(-50%) translateY(5%); }
+@keyframes figIn { from { opacity: 0; } }
+#titleArt::after { content: ""; position: absolute; inset: 0; background: radial-gradient(ellipse at center, rgba(8, 8, 10, .55) 0%, rgba(8, 8, 10, .2) 55%, rgba(8, 8, 10, 0) 80%); }
 /* 降り続く灰（飾り） */
 #scene::before, #title::before {
   content: "";
@@ -141,11 +154,12 @@ body.rot #screen {
   background-size: 60px 110px, 90px 110px;
   background-position: 0 0, 33px 47px;
   animation: ash 16s linear infinite;
+  z-index: 1;
 }
 @keyframes ash { to { transform: translateY(110px); } }
-@media (prefers-reduced-motion: reduce) { #scene::before, #title::before, #title .tbox, #flash.go { animation: none; } }
+@media (prefers-reduced-motion: reduce) { #scene::before, #title::before, #title .tbox, #flash.go, #artFig.in { animation: none; } }
 /* 文字は灰の上に重ね、あふれたときだけ中でずらせる */
-#sceneText { position: relative; height: 100%; overflow-x: hidden; overflow-y: auto; padding: .45em .8em; }
+#sceneText { position: relative; z-index: 2; text-shadow: 0 0 3px #000, 0 0 6px rgba(0, 0, 0, .8); height: 100%; overflow-x: hidden; overflow-y: auto; padding: .45em .8em; }
 #scene .place {
   color: var(--gold);
   letter-spacing: .15em;
@@ -224,7 +238,7 @@ body.rot #screen {
 }
 #title[hidden] { display: none; }
 #title::before { opacity: .24; }
-#title .tbox { position: relative; text-align: center; animation: rise 1.6s ease-out both; }
+#title .tbox { position: relative; z-index: 2; text-align: center; animation: rise 1.6s ease-out both; }
 #title h1 {
   margin: 0;
   font-weight: normal;

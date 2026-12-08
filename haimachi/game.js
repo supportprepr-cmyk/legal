@@ -1377,6 +1377,8 @@ function render() {
     }
   }
   sc.scrollTop = 0;
+  renderArt();
+  if (typeof BGM !== 'undefined') BGM.play(bgmFor());
   if (ui.flash) { ui.flash = false; const f = $('#flash'); f.classList.remove('go'); void f.offsetWidth; f.classList.add('go'); }
 
   const ms = $('#msg');
@@ -1402,6 +1404,51 @@ function render() {
   });
   fitText();
 }
+// ---------- 絵と曲（art.js・bgm.js。無いとき（検査のときなど）は何もしない）
+// 場面の背景（bg）と、真ん中に立つ影（fig）。cls：boss＝大きく、side＝右寄り（水辺の職）、faint＝薄く、down＝倒した
+const TOWN_ART = { tavern: 'tavern', work: 'work', shop: 'shop', alley: 'alley', house: 'alley', info: 'alley', grave: 'grave', graves: 'grave', mansion: 'mansion', ask: 'mansion', retire: 'tower', gate: 'gate', street: 'street', clinic: 'clinic', smith: 'smith', records: 'records', watch: 'watch' };
+function artFor() {
+  const h = H();
+  if (ui.end) {
+    if (ui.end.type === 'death') return { bg: ui.end.fresh ? 'death' : 'grave' };
+    return { bg: ui.end.type === 'retire' ? 'tower' : 'feast' };
+  }
+  if (!h) return { bg: 'waterside', fig: `job:${ui.job}`, cls: 'side' };
+  if (h.where === 'jail') return { bg: 'jail' };
+  if (h.where === 'out') {
+    const b = h.battle;
+    if (b) return { bg: h.area, fig: b.id, cls: `${b.boss || b.id === 'stray' ? 'boss' : ''}${b.won ? ' down' : ''}` };
+    if (h.event === 'shepherd') return { bg: h.area, fig: 'shepherd', cls: 'boss faint' };
+    return { bg: h.area };
+  }
+  return { bg: TOWN_ART[h.sub] || 'town' };
+}
+let artBg = null, artFig = null;
+function renderArt() {
+  if (typeof ART === 'undefined') return;
+  const a = artFor();
+  if (a.bg !== artBg) { artBg = a.bg; $('#artBg').innerHTML = ART.scene(a.bg); }
+  const key = a.fig ? `${a.fig}|${a.cls || ''}` : '';
+  if (key === artFig) return;
+  const f = $('#artFig');
+  const same = artFig && a.fig && artFig.split('|')[0] === a.fig;
+  artFig = key;
+  f.className = a.cls || '';
+  if (!same) {
+    f.innerHTML = a.fig ? ART.figure(a.fig) : '';
+    f.classList.remove('in'); void f.offsetWidth; f.classList.add('in');
+  }
+}
+// 曲：題名と水辺／街／外（主との戦いだけ別の曲）／死と結末
+function bgmFor() {
+  if (!$('#title').hidden) return 'title';
+  if (ui.end) return 'end';
+  const h = H();
+  if (!h) return 'title';
+  if (h.where === 'out') return h.battle && h.battle.boss && !h.battle.won ? 'boss' : 'field';
+  return 'town';
+}
+
 function act(fn) {
   ui.msgs = [];
   ui.arrival = false;
@@ -1442,7 +1489,14 @@ const menu = $('#menu');
 const resetBtn = $('#reset');
 let resetArmed = false;
 function disarm() { resetArmed = false; resetBtn.textContent = 'データを消して最初から'; resetBtn.classList.remove('armed'); }
-$('#menuBtn').addEventListener('click', () => { disarm(); menu.hidden = false; });
+const soundLabel = () => `曲：${typeof BGM !== 'undefined' && BGM.isOn() ? 'あり' : 'なし'}`;
+$('#menuBtn').addEventListener('click', () => { disarm(); $('#soundBtn').textContent = soundLabel(); menu.hidden = false; });
+$('#soundBtn').addEventListener('click', () => {
+  if (typeof BGM === 'undefined') return;
+  BGM.unlock();
+  BGM.toggle();
+  $('#soundBtn').textContent = soundLabel();
+});
 $('#menuClose').addEventListener('click', () => { menu.hidden = true; });
 resetBtn.addEventListener('click', () => {
   if (!resetArmed) {
@@ -1464,9 +1518,14 @@ resetBtn.addEventListener('click', () => {
 // ---------- 題名の画面（開くたびに出す。押すと遊びの画面へ）
 function showTitle() {
   $('#titleGo').textContent = S.hero || S.town.gen > 0 ? 'つづきから' : 'はじめる';
+  if (typeof ART !== 'undefined' && !$('#titleArt').innerHTML) $('#titleArt').innerHTML = ART.scene('title');
   $('#title').hidden = false;
+  if (typeof BGM !== 'undefined') BGM.play('title');
 }
-$('#titleGo').addEventListener('click', () => { $('#title').hidden = true; });
+$('#titleGo').addEventListener('click', () => {
+  $('#title').hidden = true;
+  if (typeof BGM !== 'undefined') { BGM.unlock(); BGM.play(bgmFor()); }
+});
 
 layout();
 render();

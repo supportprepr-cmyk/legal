@@ -1423,19 +1423,37 @@ function artFor() {
   }
   return { bg: TOWN_ART[h.sub] || 'town' };
 }
-let artBg = null, artFig = null;
+let artBg = null, artFig = null, titleArt = null;
+// 絵画（paint.js）：⚙ で「絵画」を選んでいて、その絵があるときだけ使う。読めなかった絵は、開いている間は影絵に戻す
+const paintBroken = new Set();
+const painted = (kind, id) => typeof PAINT !== 'undefined' && PAINT.isOn() && PAINT.has(kind, id) && !paintBroken.has(`${kind}/${id}`);
+const paintImg = (kind, id) => `<img src="${PAINT.url(kind, id)}" alt="" decoding="async" onerror="paintFailed('${kind}','${id}')">`;
+function paintFailed(kind, id) { paintBroken.add(`${kind}/${id}`); artBg = artFig = titleArt = null; renderArt(); renderTitleArt(); }
+const sceneHtml = (id) => (painted('scene', id) ? paintImg('scene', id) : ART.scene(id));
+function renderTitleArt() {
+  if (typeof ART === 'undefined') return;
+  const k = painted('scene', 'title') ? 'paint' : 'svg';
+  if (k !== titleArt) { titleArt = k; $('#titleArt').innerHTML = sceneHtml('title'); }
+}
 function renderArt() {
   if (typeof ART === 'undefined') return;
   const a = artFor();
-  if (a.bg !== artBg) { artBg = a.bg; $('#artBg').innerHTML = ART.scene(a.bg); }
-  const key = a.fig ? `${a.fig}|${a.cls || ''}` : '';
+  // 絵画の人影は、いる場所ごと描いた一枚。場所の絵の代わりに出し、影は重ねない（倒した・霧に紛れたは、絵を暗く・ぼかす）
+  const whole = painted('fig', a.fig);
+  const bg = whole ? `fig:${a.fig}` : `${painted('scene', a.bg) ? 'paint' : 'svg'}:${a.bg}`;
+  const art = $('#art');
+  art.classList.toggle('down', whole && /down/.test(a.cls || ''));
+  art.classList.toggle('faint', whole && /faint/.test(a.cls || ''));
+  if (bg !== artBg) { artBg = bg; $('#artBg').innerHTML = whole ? paintImg('fig', a.fig) : sceneHtml(a.bg); }
+  const fig = whole ? null : a.fig;
+  const key = fig ? `${fig}|${a.cls || ''}` : '';
   if (key === artFig) return;
   const f = $('#artFig');
-  const same = artFig && a.fig && artFig.split('|')[0] === a.fig;
+  const same = artFig && fig && artFig.split('|')[0] === fig;
   artFig = key;
-  f.className = a.cls || '';
+  f.className = fig ? a.cls || '' : '';
   if (!same) {
-    f.innerHTML = a.fig ? ART.figure(a.fig) : '';
+    f.innerHTML = fig ? ART.figure(fig) : '';
     f.classList.remove('in'); void f.offsetWidth; f.classList.add('in');
   }
 }
@@ -1490,7 +1508,22 @@ const resetBtn = $('#reset');
 let resetArmed = false;
 function disarm() { resetArmed = false; resetBtn.textContent = 'データを消して最初から'; resetBtn.classList.remove('armed'); }
 const soundLabel = () => `曲：${typeof BGM !== 'undefined' && BGM.isOn() ? 'あり' : 'なし'}`;
-$('#menuBtn').addEventListener('click', () => { disarm(); $('#soundBtn').textContent = soundLabel(); menu.hidden = false; });
+const artLabel = () => `絵：${typeof PAINT !== 'undefined' && PAINT.isOn() ? '絵画' : '影絵'}`;
+$('#menuBtn').addEventListener('click', () => {
+  disarm();
+  $('#soundBtn').textContent = soundLabel();
+  $('#artBtn').hidden = typeof PAINT === 'undefined' || !PAINT.any();
+  $('#artBtn').textContent = artLabel();
+  menu.hidden = false;
+});
+// 絵：絵画（Runway の油絵）と影絵（art.js）を切り替える。端末に覚える
+$('#artBtn').addEventListener('click', () => {
+  if (typeof PAINT === 'undefined') return;
+  PAINT.toggle();
+  $('#artBtn').textContent = artLabel();
+  renderArt();
+  renderTitleArt();
+});
 $('#soundBtn').addEventListener('click', () => {
   if (typeof BGM === 'undefined') return;
   BGM.unlock();
@@ -1518,7 +1551,7 @@ resetBtn.addEventListener('click', () => {
 // ---------- 題名の画面（開くたびに出す。押すと遊びの画面へ）
 function showTitle() {
   $('#titleGo').textContent = S.hero || S.town.gen > 0 ? 'つづきから' : 'はじめる';
-  if (typeof ART !== 'undefined' && !$('#titleArt').innerHTML) $('#titleArt').innerHTML = ART.scene('title');
+  renderTitleArt();
   $('#title').hidden = false;
   if (typeof BGM !== 'undefined') BGM.play('title');
 }

@@ -1,7 +1,9 @@
 'use strict';
 // 電波がなくても遊べるように、最初に開いたときにファイルを端末へしまっておく。
 // ゲームを直して公開し直すときは、VERSION の数字を1つ上げること（上げないと古いまま）。
-const VERSION = 'haimachi-v11';
+const VERSION = 'haimachi-v12';
+// 絵画の一覧（paint.js の PAINT）。絵画の絵もしまう
+importScripts('paint.js');
 const FILES = [
   './',
   'index.html',
@@ -10,6 +12,7 @@ const FILES = [
   'game.js',
   'art.js',
   'bgm.js',
+  'paint.js',
   'bgm/title.mp3',
   'bgm/town.mp3',
   'bgm/field.mp3',
@@ -19,6 +22,7 @@ const FILES = [
   'icon-180.png',
   'icon-192.png',
   'icon-512.png',
+  ...PAINT.files(),
 ];
 
 self.addEventListener('install', (event) => {
